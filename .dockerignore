@@ -16,6 +16,12 @@ infra/
 scripts/
 android/
 
+# Frontend local build artifacts (web/ source is included for Stage 1 Vite build)
+node_modules/
+web/node_modules/
+web/dist/
+web/.vite/
+
 # Environment files and secrets (runtime env comes solely from Cloud Run --set-env-vars / --set-secrets)
 .env
 .env.*

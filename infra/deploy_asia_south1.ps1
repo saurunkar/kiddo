@@ -5,7 +5,7 @@
   Builds and pushes the container via Cloud Build (no service account JSON keys),
   resolves the immutable Artifact Registry sha256 digest, deploys mama-api,
   mama-curriculum-worker (--ingress=internal), and mama-parent-agent (--ingress=internal),
-  and applies resource-level IAM bindings (Secret Manager secretAccessor and Cloud Run invoker).
+  and applies least-privilege resource-level IAM bindings.
 #>
 [CmdletBinding()]
 param(
@@ -16,7 +16,11 @@ param(
     [string]$ImageName = "mama-api",
     [string]$Tag = "",
     [string]$SecretName = "gemini-api-key",
+    [string]$PiiSecretName = "mama-pii-key",
+    [string]$CookieSecretName = "mama-cookie-secret",
     [string]$AssetsBucket = "",
+    [string]$StateBucket = "",
+    [string]$BuilderAllowedPrincipals = "devstar4819@gcplab.me",
     [string]$ApiRuntimeSa = "",
     [string]$WorkerRuntimeSa = "",
     [string]$ParentAgentRuntimeSa = "",
@@ -44,6 +48,7 @@ if ([string]::IsNullOrWhiteSpace($Tag)) {
 }
 
 if ([string]::IsNullOrWhiteSpace($AssetsBucket)) { $AssetsBucket = "mama-assets-$ProjectId" }
+if ([string]::IsNullOrWhiteSpace($StateBucket)) { $StateBucket = "mama-state-$ProjectId" }
 if ([string]::IsNullOrWhiteSpace($ApiRuntimeSa)) { $ApiRuntimeSa = "mama-api-sa@$ProjectId.iam.gserviceaccount.com" }
 if ([string]::IsNullOrWhiteSpace($WorkerRuntimeSa)) { $WorkerRuntimeSa = "mama-worker-sa@$ProjectId.iam.gserviceaccount.com" }
 if ([string]::IsNullOrWhiteSpace($ParentAgentRuntimeSa)) { $ParentAgentRuntimeSa = "mama-parent-agent-sa@$ProjectId.iam.gserviceaccount.com" }
@@ -80,17 +85,57 @@ foreach ($sa in @($ApiRuntimeSa, $WorkerRuntimeSa, $ParentAgentRuntimeSa) | Sele
         "--role=roles/secretmanager.secretAccessor"
     )
 }
+foreach ($apiOnlySecret in @($PiiSecretName, $CookieSecretName)) {
+    Invoke-Gcloud -ArgsList @(
+        "secrets", "add-iam-policy-binding", $apiOnlySecret,
+        "--project=$ProjectId",
+        "--member=serviceAccount:$ApiRuntimeSa",
+        "--role=roles/secretmanager.secretAccessor"
+    )
+}
 
 Write-Host "==> [4/4] Deploying Cloud Run Gen2 services in $Region"
+$piiRef = "${PiiSecretName}:latest"
+$cookieRef = "${CookieSecretName}:latest"
+$apiSecretSpec = "GEMINI_API_KEY=${SecretName}:latest,MAMA_PII_KEY_B64=${piiRef},MAMA_COOKIE_SECRET=${cookieRef}"
+$workerSecretSpec = "GEMINI_API_KEY=${SecretName}:latest"
+
 $services = @(
-    @{ Name = "mama-api"; Role = "api"; Sa = $ApiRuntimeSa; Ingress = "all" },
-    @{ Name = "mama-curriculum-worker"; Role = "worker"; Sa = $WorkerRuntimeSa; Ingress = "internal" },
-    @{ Name = "mama-parent-agent"; Role = "parent-agent"; Sa = $ParentAgentRuntimeSa; Ingress = "internal" }
+    @{
+        Name = "mama-parent-agent"
+        Role = "parent-agent"
+        Sa = $ParentAgentRuntimeSa
+        Ingress = "internal"
+        Memory = "1Gi"
+        VpcArgs = @()
+        ExtraEnv = ",ENABLE_LIVE_AI=true"
+        SecretSpec = $workerSecretSpec
+    },
+    @{
+        Name = "mama-curriculum-worker"
+        Role = "worker"
+        Sa = $WorkerRuntimeSa
+        Ingress = "all"
+        Memory = "2Gi"
+        VpcArgs = @("--network=default", "--subnet=default", "--vpc-egress=all-traffic")
+        ExtraEnv = ",STORAGE_BACKEND=gcs,MAMA_STATE_BUCKET=$StateBucket,ENABLE_LIVE_AI=true,PARENT_AGENT_URL=https://mama-parent-agent-753201292914.asia-south1.run.app"
+        SecretSpec = $workerSecretSpec
+    },
+    @{
+        Name = "mama-api"
+        Role = "api"
+        Sa = $ApiRuntimeSa
+        Ingress = "all"
+        Memory = "1Gi"
+        VpcArgs = @()
+        ExtraEnv = ",STORAGE_BACKEND=gcs,MAMA_STATE_BUCKET=$StateBucket,ENABLE_LIVE_AI=true,CLOUD_TASKS_ENABLED=true,CLOUD_TASKS_QUEUE=mama-pack-jobs,WORKER_URL=https://mama-curriculum-worker-753201292914.asia-south1.run.app,PARENT_AGENT_URL=https://mama-parent-agent-753201292914.asia-south1.run.app,BUILDER_ALLOWED_PRINCIPALS=$BuilderAllowedPrincipals"
+        SecretSpec = $apiSecretSpec
+    }
 )
 
 foreach ($svc in $services) {
-    $envVars = "GCP_PROJECT=$ProjectId,GCP_REGION=$Region,VERTEX_AI_LOCATION=$AiRegion,MAMA_ASSETS_BUCKET=$AssetsBucket,OTEL_SERVICE_NAME=$($svc.Name),SERVICE_ROLE=$($svc.Role)"
-    Invoke-Gcloud -ArgsList @(
+    $envVars = "GCP_PROJECT=$ProjectId,GCP_REGION=$Region,VERTEX_AI_LOCATION=$AiRegion,MAMA_ASSETS_BUCKET=$AssetsBucket,OTEL_SERVICE_NAME=$($svc.Name),SERVICE_ROLE=$($svc.Role)$($svc.ExtraEnv)"
+    $deployArgs = @(
         "run", "deploy", $svc.Name,
         "--project=$ProjectId",
         "--image=$digestImage",
@@ -103,11 +148,12 @@ foreach ($svc in $services) {
         "--concurrency=80",
         "--max-instances=10",
         "--cpu=1",
-        "--memory=1Gi",
+        "--memory=$($svc.Memory)",
         "--timeout=300",
         "--set-env-vars=$envVars",
-        "--set-secrets=GEMINI_API_KEY=${SecretName}:latest"
-    )
+        "--set-secrets=$($svc.SecretSpec)"
+    ) + $svc.VpcArgs
+    Invoke-Gcloud -ArgsList $deployArgs
 }
 
 Write-Host "==> Granting roles/run.invoker on mama-api to $GatewayInvokerSa"

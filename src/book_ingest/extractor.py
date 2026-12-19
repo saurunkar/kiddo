@@ -236,25 +236,41 @@ def extract_concept_card(
 
     ngram_hashes = normalize_and_hash_ngrams(raw_text, n=5) if raw_text else []
 
-    extracted: _ExtractedConceptsPayload | None = None
-    if use_live_model and resolved_config.enable_live_ai and (raw_text or image_bytes):
-        extracted = _extract_with_live_gemini(
-            raw_text=raw_text,
-            image_bytes=image_bytes,
-            config=resolved_config,
-        )
-
-    if extracted is None:
+    def _mine_deterministic() -> dict[str, Any]:
         if raw_text and raw_text.strip():
-            extracted = _deterministic_extract_from_text(raw_text)
+            payload = _deterministic_extract_from_text(raw_text)
         elif image_bytes:
-            extracted = _deterministic_extract_from_image(image_bytes)
+            payload = _deterministic_extract_from_image(image_bytes)
         else:
-            extracted = _ExtractedConceptsPayload(
+            payload = _ExtractedConceptsPayload(
                 objects=["story_theme"],
                 phonics_cues=["/s/ as in story"],
                 counting_motifs=["count items (1-5)"],
             )
+        return payload.model_dump(mode="json")
+
+    extracted: _ExtractedConceptsPayload | None = None
+    try:
+        from src.agents.curriculum_graph import run_adk_book_ingest
+
+        raw_agent_out, _ = run_adk_book_ingest(
+            family_id=family_id,
+            job_id=job_id,
+            raw_text=raw_text,
+            image_bytes=image_bytes,
+            deterministic_miner=_mine_deterministic,
+            use_live_model=use_live_model,
+            config=resolved_config,
+        )
+        extracted = _ExtractedConceptsPayload.model_validate(raw_agent_out)
+    except Exception as exc:
+        logger.warning(
+            "adk_book_ingest_fallback",
+            extra={"structured": {"error_type": type(exc).__name__}},
+        )
+
+    if extracted is None:
+        extracted = _ExtractedConceptsPayload.model_validate(_mine_deterministic())
 
     # Ensure strictly short labels (no raw paragraph leakage).
     safe_objects = [o.strip()[:32] for o in extracted.objects if o.strip() and len(o.strip()) <= 32][:12]

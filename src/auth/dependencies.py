@@ -14,9 +14,15 @@ from typing import Any
 
 from fastapi import Depends, HTTPException, Request, Response
 
+from src.auth.cookies import (
+    enforce_cookie_csrf,
+    extract_raw_elevated_cookie,
+    extract_raw_session_cookie,
+    verify_cookie_payload,
+)
 from src.auth.totp import mask_email
-from src.config import get_config
-from src.contracts.models import AccountStatus, ParentAuthSessionV1
+from src.config import AppConfig, get_config
+from src.contracts.models import AccountStatus, ParentAuthSessionV1, TotpEnrollmentV1, TotpStatus
 from src.quotas.metrics import record_auth_anomaly
 from src.storage.repository import get_storage
 
@@ -140,17 +146,23 @@ def _verify_google_oidc_token(token: str, audience: str | None) -> dict[str, Any
     return dict(id_token.verify_oauth2_token(token, req))
 
 
-def _extract_bearer_token(request: Request) -> str | None:
-    auth_header = request.headers.get("Authorization", "")
-    if not auth_header:
+def _parse_bearer_value(raw_header: str) -> str | None:
+    if not raw_header:
         return None
-    parts = auth_header.split(" ", 1)
+    parts = raw_header.split(" ", 1)
     if len(parts) != 2 or parts[0].lower() != "bearer" or not parts[1].strip():
         raise HTTPException(
             status_code=401,
             detail={"code": "MALFORMED_AUTH_HEADER", "message": "Expected Bearer token"},
         )
     return parts[1].strip()
+
+
+def _extract_bearer_token(request: Request) -> str | None:
+    forwarded = request.headers.get("X-Forwarded-Authorization", "")
+    if forwarded:
+        return _parse_bearer_value(forwarded)
+    return _parse_bearer_value(request.headers.get("Authorization", ""))
 
 
 def assert_family_access(principal: ParentPrincipal, family_id: str) -> None:
@@ -173,17 +185,118 @@ def _parse_iso_utc(raw: str | datetime) -> datetime:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
 
 
+def _validate_family_and_session_state(
+    config: AppConfig,
+    *,
+    family_id: str,
+    session_id: str,
+    issued_at: datetime,
+) -> None:
+    storage = get_storage(config)
+    family_doc = storage.get_family(family_id)
+    if family_doc and family_doc.get("account_status") != AccountStatus.ACTIVE.value:
+        record_auth_anomaly("suspended_account_access")
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "ACCOUNT_SUSPENDED", "message": "Family account is suspended"},
+        )
+
+    # Family-level revocation watermark
+    revocation_doc = storage.get_global_state(f"tokens_valid_after:{family_id}")
+    if revocation_doc and revocation_doc.get("tokens_valid_after"):
+        valid_after = _parse_iso_utc(revocation_doc["tokens_valid_after"])
+        if issued_at < valid_after:
+            record_auth_anomaly("revoked_token_used")
+            raise HTTPException(
+                status_code=401,
+                detail={"code": "TOKEN_REVOKED", "message": "Session has been revoked"},
+            )
+
+    session_doc = storage.get_parent_session(family_id, session_id)
+    if session_doc is not None:
+        session = ParentAuthSessionV1.model_validate(session_doc)
+        if session.account_status != AccountStatus.ACTIVE:
+            record_auth_anomaly("suspended_account_access")
+            raise HTTPException(
+                status_code=403,
+                detail={"code": "ACCOUNT_SUSPENDED", "message": "Family account is suspended"},
+            )
+        if session.revoked_at is not None or issued_at < _parse_iso_utc(session.tokens_valid_after):
+            record_auth_anomaly("revoked_token_used")
+            raise HTTPException(
+                status_code=401,
+                detail={"code": "SESSION_REVOKED", "message": "Parent session is revoked"},
+            )
+
+
 def get_parent_principal(request: Request, response: Response) -> ParentPrincipal:
-    """Verify a Plane B Parent token, account status, and revocation watermark."""
+    """Verify Plane B Parent session cookie (with CSRF) or Bearer token."""
     set_server_time_header(response)
-    token = _extract_bearer_token(request)
+    config = get_config()
+
+    # Check explicit X-Forwarded-Authorization first (client Bearer behind API Gateway),
+    # then __Host-mama_session / mama_session cookie BEFORE Authorization so ESPv2's
+    # backend service-account OIDC token never shadows browser cookie authentication.
+    forwarded_bearer = _parse_bearer_value(request.headers.get("X-Forwarded-Authorization", ""))
+    raw_session_cookie = extract_raw_session_cookie(request)
+
+    if forwarded_bearer is None and raw_session_cookie is not None:
+        cookie_claims = verify_cookie_payload(raw_session_cookie, expected_type="session")
+        if cookie_claims is None:
+            record_auth_anomaly("invalid_session_cookie")
+            raise HTTPException(
+                status_code=401,
+                detail={
+                    "code": "INVALID_SESSION_COOKIE",
+                    "message": "Invalid or expired parent session cookie",
+                },
+            )
+        family_id = str(cookie_claims.get("family_id") or "").strip()
+        session_id = str(cookie_claims.get("sid") or "").strip()
+        if not family_id or not session_id:
+            record_auth_anomaly("invalid_session_cookie")
+            raise HTTPException(
+                status_code=401,
+                detail={
+                    "code": "INVALID_SESSION_COOKIE",
+                    "message": "Malformed parent session cookie",
+                },
+            )
+
+        enforce_cookie_csrf(request, family_id=family_id, session_id=session_id)
+        request.state.auth_via_cookie = True
+
+        iat_val = cookie_claims.get("iat")
+        issued_at = (
+            datetime.fromtimestamp(float(iat_val), tz=timezone.utc)
+            if isinstance(iat_val, (int, float))
+            else datetime.now(timezone.utc)
+        )
+        email_masked = str(cookie_claims.get("email_masked") or "***")
+        provider = str(cookie_claims.get("provider") or "google.com")
+
+        _validate_family_and_session_state(
+            config,
+            family_id=family_id,
+            session_id=session_id,
+            issued_at=issued_at,
+        )
+        return ParentPrincipal(
+            family_id=family_id,
+            email_masked=email_masked,
+            session_id=session_id,
+            provider=provider,
+            issued_at=issued_at,
+        )
+
+    token = forwarded_bearer if forwarded_bearer is not None else _extract_bearer_token(request)
     if token is None:
         raise HTTPException(
             status_code=401,
-            detail={"code": "MISSING_AUTH_TOKEN", "message": "Bearer token required"},
+            detail={"code": "MISSING_AUTH_TOKEN", "message": "Bearer token or session cookie required"},
         )
+    request.state.auth_via_cookie = False
 
-    config = get_config()
     claims: dict[str, Any] | None = None
 
     if config.env.lower() == "test":
@@ -232,41 +345,12 @@ def get_parent_principal(request: Request, response: Response) -> ParentPrincipa
     )
     email_masked = mask_email(str(claims.get("email", "")))
 
-    storage = get_storage(config)
-    family_doc = storage.get_family(family_id)
-    if family_doc and family_doc.get("account_status") != AccountStatus.ACTIVE.value:
-        record_auth_anomaly("suspended_account_access")
-        raise HTTPException(
-            status_code=403,
-            detail={"code": "ACCOUNT_SUSPENDED", "message": "Family account is suspended"},
-        )
-
-    # Family-level revocation watermark
-    revocation_doc = storage.get_global_state(f"tokens_valid_after:{family_id}")
-    if revocation_doc and revocation_doc.get("tokens_valid_after"):
-        valid_after = _parse_iso_utc(revocation_doc["tokens_valid_after"])
-        if issued_at < valid_after:
-            record_auth_anomaly("revoked_token_used")
-            raise HTTPException(
-                status_code=401,
-                detail={"code": "TOKEN_REVOKED", "message": "Session has been revoked"},
-            )
-
-    session_doc = storage.get_parent_session(family_id, session_id)
-    if session_doc is not None:
-        session = ParentAuthSessionV1.model_validate(session_doc)
-        if session.account_status != AccountStatus.ACTIVE:
-            record_auth_anomaly("suspended_account_access")
-            raise HTTPException(
-                status_code=403,
-                detail={"code": "ACCOUNT_SUSPENDED", "message": "Family account is suspended"},
-            )
-        if session.revoked_at is not None or issued_at < _parse_iso_utc(session.tokens_valid_after):
-            record_auth_anomaly("revoked_token_used")
-            raise HTTPException(
-                status_code=401,
-                detail={"code": "SESSION_REVOKED", "message": "Parent session is revoked"},
-            )
+    _validate_family_and_session_state(
+        config,
+        family_id=family_id,
+        session_id=session_id,
+        issued_at=issued_at,
+    )
 
     return ParentPrincipal(
         family_id=family_id,
@@ -277,14 +361,49 @@ def get_parent_principal(request: Request, response: Response) -> ParentPrincipa
     )
 
 
-def require_totp_elevated(
-    principal: ParentPrincipal = Depends(get_parent_principal),
-) -> ParentPrincipal:
-    """Gate high-privilege parent operations behind a 15-minute TOTP window."""
+def is_session_totp_elevated(
+    request: Request,
+    principal: ParentPrincipal,
+    *,
+    now_utc: datetime | None = None,
+) -> bool:
+    """Return True if the parent's session is currently inside an active 15m TOTP window."""
+    now = now_utc or datetime.now(timezone.utc)
     storage = get_storage()
     session_doc = storage.get_parent_session(principal.family_id, principal.session_id)
     if session_doc is None:
-        record_auth_anomaly("totp_elevation_missing")
+        return False
+    session = ParentAuthSessionV1.model_validate(session_doc)
+    if (
+        session.revoked_at is not None
+        or session.totp_elevated_until is None
+        or _parse_iso_utc(session.totp_elevated_until) <= now
+    ):
+        return False
+
+    if getattr(request.state, "auth_via_cookie", False):
+        raw_elevated = extract_raw_elevated_cookie(request)
+        elevated_claims = verify_cookie_payload(
+            raw_elevated,
+            expected_type="elevated",
+            now_ts=now.timestamp(),
+        )
+        if (
+            elevated_claims is None
+            or elevated_claims.get("family_id") != principal.family_id
+            or elevated_claims.get("sid") != principal.session_id
+        ):
+            return False
+    return True
+
+
+def require_totp_elevated(
+    request: Request,
+    principal: ParentPrincipal = Depends(get_parent_principal),
+) -> ParentPrincipal:
+    """Gate high-privilege parent operations behind a 15-minute TOTP window."""
+    if not is_session_totp_elevated(request, principal):
+        record_auth_anomaly("totp_elevation_required")
         raise HTTPException(
             status_code=403,
             detail={
@@ -292,19 +411,26 @@ def require_totp_elevated(
                 "message": "Recent TOTP verification required",
             },
         )
-    session = ParentAuthSessionV1.model_validate(session_doc)
-    now_utc = datetime.now(timezone.utc)
-    if (
-        session.revoked_at is not None
-        or session.totp_elevated_until is None
-        or _parse_iso_utc(session.totp_elevated_until) <= now_utc
-    ):
-        record_auth_anomaly("totp_elevation_expired")
+    return principal
+
+
+def require_totp_active(
+    principal: ParentPrincipal = Depends(get_parent_principal),
+) -> ParentPrincipal:
+    """Require active Google Authenticator TOTP enrollment before paid AI endpoints."""
+    cfg = get_config()
+    if not cfg.require_totp_for_paid_ai:
+        return principal
+
+    storage = get_storage(cfg)
+    enr_doc = storage.get_totp_enrollment(principal.family_id)
+    if enr_doc is None or TotpEnrollmentV1.model_validate(enr_doc).status != TotpStatus.ACTIVE:
+        record_auth_anomaly("totp_active_required_for_paid_ai")
         raise HTTPException(
             status_code=403,
             detail={
-                "code": "TOTP_ELEVATION_REQUIRED",
-                "message": "Recent TOTP verification required",
+                "code": "TOTP_ENROLLMENT_REQUIRED",
+                "message": "Active Google Authenticator TOTP enrollment is required",
             },
         )
     return principal

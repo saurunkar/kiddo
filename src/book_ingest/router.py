@@ -290,6 +290,20 @@ async def ingest_book_upload(
     store.save_card(card)
     store.save_job(job)
 
+    try:
+        from src.quotas.quota_service import current_date_ist
+        from src.tasks.dispatcher import dispatch_family_book_replan
+
+        dispatch_family_book_replan(
+            family_id=family_id,
+            job_id=resolved_job_id,
+            date_ist=current_date_ist(),
+            traceparent=request.headers.get("traceparent"),
+            config=config,
+        )
+    except Exception:
+        pass
+
     return IngestResponse(
         job=job,
         concept_card=card,

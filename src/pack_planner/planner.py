@@ -404,105 +404,42 @@ def plan_daily_pack(
     quarantine_store: QuarantineStore | None = None,
     candidate_override: Callable[[int, list[str]], DailyPackV1] | None = None,
 ) -> tuple[DailyPackV1, A2AParentGateResultV1, bool]:
-    """Plan, gate, and retry a DailyPackV1, falling back to Evergreen when unsafe/quarantined.
+    """Plan, gate, and retry a DailyPackV1 via the `google-adk` + `a2a-sdk` pipeline.
+
+    Executes `SequentialAgent(MasteryAnalystAgent, LoopAgent(PackPlannerAgent, ParentGateBridgeAgent))`
+    and falls back to Evergreen when unsafe/quarantined so a child is never blocked.
 
     Returns `(selected_pack, gate_result, used_fallback)`.
     """
+    from src.agents.curriculum_graph import run_adk_curriculum_pipeline
+
     resolved_config = config or get_config()
     resolved_quarantine = quarantine_store or get_quarantine_store()
-    active_cards = [c for c in concept_cards if c.status != IngestionStatus.DELETED]
 
-    # Gather union of source 5-gram hashes for verbatim book-text blocking.
-    blocked_hashes: list[str] = []
-    seen_hashes: set[str] = set()
-    for card in concept_cards:
-        for h in card.source_ngram_hashes:
-            lh = h.lower()
-            if lh not in seen_hashes:
-                seen_hashes.add(lh)
-                blocked_hashes.append(lh)
+    approved_pack, last_result, trace_meta = run_adk_curriculum_pipeline(
+        child=child,
+        concept_cards=concept_cards,
+        date_ist=date_ist,
+        use_live_model=use_live_model,
+        max_retries=max_retries,
+        config=resolved_config,
+        quarantine_store=resolved_quarantine,
+        candidate_override=candidate_override,
+    )
 
-    feedback_reasons: list[str] = []
-    last_result: A2AParentGateResultV1 | None = None
-    last_pack: DailyPackV1 | None = None
-    last_task_id = ""
-
-    bounded_retries = max(0, min(max_retries, 5))
-    for attempt in range(bounded_retries + 1):
-        candidate: DailyPackV1 | None = None
-        if candidate_override is not None:
-            candidate = candidate_override(attempt, list(feedback_reasons))
-        elif use_live_model and resolved_config.enable_live_ai:
-            candidate = _plan_with_live_gemini(
-                child,
-                active_cards,
-                date_ist=date_ist,
-                feedback_reasons=feedback_reasons,
-                config=resolved_config,
-            )
-
-        if candidate is None:
-            candidate = _build_deterministic_pack(
-                child,
-                active_cards,
-                date_ist=date_ist,
-                attempt=attempt,
-                feedback_reasons=feedback_reasons,
-            )
-
-        # Enforce child.enabled_modules strictly at planning layer as well.
-        allowed_set = set(child.enabled_modules)
-        if not set(candidate.modules_used).issubset(allowed_set):
-            candidate = _build_deterministic_pack(
-                child,
-                active_cards,
-                date_ist=date_ist,
-                attempt=attempt,
-                feedback_reasons=feedback_reasons + ["DISALLOWED_MODULE"],
-            )
-
-        last_task_id = f"gate_{uuid.uuid4().hex[:12]}"
-        task = A2AParentGateTaskV1(
-            task_id=last_task_id,
-            family_id=child.family_id,
-            child_id=child.child_id,
-            candidate_pack=candidate,
-            source_ngram_hashes=blocked_hashes,
-            media_metadata=_collect_media_metadata(candidate),
+    if approved_pack is not None:
+        logger.info(
+            "pack_planner_adk_approved",
+            extra={
+                "structured": {
+                    "child_id": child.child_id,
+                    "pack_id": approved_pack.pack_id,
+                    "iterations": trace_meta.get("iterations", 1),
+                    "tools_called": trace_meta.get("tools_called", []),
+                }
+            },
         )
-        gate_result = evaluate_pack_task(
-            task,
-            config=resolved_config,
-            use_live_model=use_live_model,
-        )
-        last_result = gate_result
-        last_pack = candidate
-
-        verdict = gate_result.pack_verdict.verdict
-        if verdict == Verdict.APPROVED:
-            approved_pack = candidate.model_copy(
-                update={
-                    "parent_agent_verdict": Verdict.APPROVED,
-                    "scene_verdicts": gate_result.scene_verdicts,
-                },
-                deep=True,
-            )
-            return approved_pack, gate_result, False
-
-        if verdict == Verdict.QUARANTINED:
-            _enqueue_quarantined(
-                resolved_quarantine,
-                family_id=child.family_id,
-                task_id=last_task_id,
-                pack=candidate,
-                gate_result=gate_result,
-            )
-            break
-
-        # REJECTED -> collect feedback and retry within budget.
-        feedback_reasons = list(gate_result.pack_verdict.reasons)
-
-    assert last_result is not None and last_pack is not None
+        return approved_pack, last_result, False
 
     # Child is NEVER blocked: serve Evergreen fallback pack.
     if fallback_pack_provider is not None:
@@ -522,6 +459,7 @@ def plan_daily_pack(
                 "child_id": child.child_id,
                 "verdict": last_result.pack_verdict.verdict.value,
                 "fallback_pack_id": fallback.pack_id,
+                "iterations": trace_meta.get("iterations", 1),
             }
         },
     )

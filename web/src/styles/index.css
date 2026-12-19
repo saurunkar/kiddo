@@ -1,0 +1,80 @@
+@import "tailwindcss";
+
+:root {
+  /* Cozy Daylight Pastel Palette (ported from element-friends Color.kt) */
+  --mama-pastel-mint: #E8F5E9;
+  --mama-deep-mint: #43A047;
+  --mama-primary-mint: #66BB6A;
+  --mama-secondary-peach: #FFA726;
+  --mama-tertiary-pink: #EC407A;
+  --mama-cream-bg: #FCFDF9;
+  --mama-surface-paper: #FFFFFF;
+  --mama-sky-pastel: #E3F2FD;
+  --mama-lemon-cream: #FFFDE7;
+  --mama-soft-peach: #FFF3E0;
+  --mama-lavender-mist: #F3E5F5;
+
+  font-family: ui-rounded, 'SF Pro Rounded', 'Segoe UI', -apple-system, BlinkMacSystemFont,
+    Roboto, 'Helvetica Neue', Arial, 'Noto Sans Devanagari', 'Noto Sans Tamil',
+    'Noto Sans Telugu', sans-serif;
+  color-scheme: light;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  background-color: var(--mama-cream-bg);
+}
+
+body {
+  margin: 0;
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Authentic iOS 26 Liquid Glass specular rims (ported from MESHFOSS) */
+.liquid-rim-light {
+  border: 1px solid rgba(255, 255, 255, 0.82);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.92),
+    inset 0 -1px 1.5px rgba(102, 187, 106, 0.14),
+    0 12px 32px -8px rgba(30, 60, 45, 0.10),
+    0 2px 6px rgba(30, 60, 45, 0.05);
+}
+
+.liquid-rim-dark {
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.28),
+    inset 0 -1px 1px rgba(15, 23, 42, 0.45),
+    0 16px 36px -8px rgba(2, 6, 23, 0.45);
+}
+
+.liquid-chromatic-ring {
+  outline: 1px solid rgba(255, 255, 255, 0.32);
+  outline-offset: -1px;
+}
+
+.liquid-lens-light {
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.95),
+    0 4px 14px rgba(102, 187, 106, 0.16);
+}
+
+.liquid-lens-dark {
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.22),
+    0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+/* Calm child-friendly focus states */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 3px solid #66BB6A;
+  outline-offset: 2px;
+}

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128" role="img" aria-label="Mama Maskable Icon">
+  <rect width="128" height="128" fill="#E8F5E9" />
+  <circle cx="64" cy="66" r="34" fill="#FFFFFF" stroke="#66BB6A" stroke-width="4" />
+  <path d="M41 55 C46 35, 82 35, 87 55" fill="#66BB6A" opacity="0.92" />
+  <circle cx="52" cy="65" r="4.2" fill="#2E3A32" />
+  <circle cx="76" cy="65" r="4.2" fill="#2E3A32" />
+  <circle cx="64" cy="56" r="2.8" fill="#EC407A" />
+  <path d="M53 77 Q64 86 75 77" fill="none" stroke="#2E3A32" stroke-width="3.6" stroke-linecap="round" />
+</svg>

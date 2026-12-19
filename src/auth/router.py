@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -11,9 +12,21 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.auth.cookies import (
+    clear_auth_cookies,
+    clear_elevated_cookie,
+    derive_csrf_token,
+    enforce_fetch_site_guard,
+    extract_raw_session_cookie,
+    set_elevated_cookie,
+    set_session_cookie,
+)
 from src.auth.dependencies import (
     ParentPrincipal,
+    _verify_google_oidc_token,
+    _verify_test_parent_jwt,
     get_parent_principal,
+    is_session_totp_elevated,
     require_totp_elevated,
     set_server_time_header,
 )
@@ -22,9 +35,11 @@ from src.auth.totp import (
     generate_backup_codes,
     generate_base32_secret,
     hash_backup_code,
+    mask_email,
     verify_backup_code,
     verify_totp_code,
 )
+from src.config import get_config
 from src.contracts.models import (
     AccountStatus,
     ConsentReceiptV1,
@@ -48,6 +63,13 @@ _TOTP_BASE_LOCKOUT_SEC = 900
 _TOTP_MAX_LOCKOUT_SEC = 86_400
 _TOTP_ELEVATION_MINUTES = 15
 _CLOCK_SKEW_WARN_SEC = 60.0
+
+
+class GoogleSignInRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id_token: str | None = Field(default=None, min_length=1, max_length=8192)
+    credential: str | None = Field(default=None, min_length=1, max_length=8192)
 
 
 class TotpVerifyRequest(BaseModel):
@@ -113,7 +135,7 @@ def _ensure_family_and_session(
                     str(revocation_doc["tokens_valid_after"]).replace("Z", "+00:00")
                 )
                 if revocation_doc and revocation_doc.get("tokens_valid_after")
-                else principal.issued_at
+                else principal.issued_at.replace(microsecond=0)
             )
             session = ParentAuthSessionV1(
                 family_id=family_id,
@@ -137,12 +159,252 @@ def _apply_rate_limit_headers(response: Response, headers: dict[str, str]) -> No
         response.headers[key] = value
 
 
+def _is_totp_active(storage: StorageBackend, family_id: str) -> bool:
+    doc = storage.get_totp_enrollment(family_id)
+    if doc is None:
+        return False
+    return TotpEnrollmentV1.model_validate(doc).status == TotpStatus.ACTIVE
+
+
+@router.post("/auth/google")
+def google_sign_in(
+    body: GoogleSignInRequest,
+    request: Request,
+    response: Response,
+) -> dict[str, Any]:
+    """Verify Google ID token, mint HttpOnly session cookie, and return CSRF token."""
+    enforce_fetch_site_guard(request)
+    now_utc = set_server_time_header(response)
+
+    raw_token = (body.id_token or body.credential or "").strip()
+    if not raw_token:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "MISSING_ID_TOKEN", "message": "id_token is required"},
+        )
+
+    config = get_config()
+    claims: dict[str, Any] | None = None
+    verified_via_test = False
+
+    if config.env.strip().lower() == "test":
+        claims = _verify_test_parent_jwt(raw_token)
+        if claims is not None:
+            verified_via_test = True
+
+    if claims is None:
+        if not config.web_client_id:
+            record_auth_anomaly("google_signin_missing_client_id")
+            raise HTTPException(
+                status_code=401,
+                detail={
+                    "code": "INVALID_GOOGLE_TOKEN",
+                    "message": "Google Web Client ID is not configured",
+                },
+            )
+        try:
+            claims = _verify_google_oidc_token(raw_token, audience=config.web_client_id)
+        except Exception:
+            record_auth_anomaly("invalid_google_id_token")
+            raise HTTPException(
+                status_code=401,
+                detail={
+                    "code": "INVALID_GOOGLE_TOKEN",
+                    "message": "Invalid Google ID token",
+                },
+            ) from None
+
+        issuer = str(claims.get("iss", ""))
+        if issuer not in ("https://accounts.google.com", "accounts.google.com"):
+            record_auth_anomaly("invalid_google_issuer")
+            raise HTTPException(
+                status_code=401,
+                detail={
+                    "code": "INVALID_GOOGLE_ISSUER",
+                    "message": "Invalid Google token issuer",
+                },
+            )
+
+    email_verified = (
+        claims.get("email_verified", True)
+        if verified_via_test
+        else claims.get("email_verified", False)
+    )
+    if email_verified is not True:
+        record_auth_anomaly("unverified_google_email")
+        raise HTTPException(
+            status_code=401,
+            detail={
+                "code": "EMAIL_NOT_VERIFIED",
+                "message": "Verified Google account email is required",
+            },
+        )
+
+    if (
+        str(claims.get("plane", "")).lower() == "builder"
+        or str(claims.get("role", "")).lower() == "builder"
+    ):
+        record_auth_anomaly("plane_confusion")
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "WRONG_AUTH_PLANE",
+                "message": "Builder token rejected on parent plane",
+            },
+        )
+
+    family_id = str(claims.get("family_id") or claims.get("sub") or "").strip()
+    if not family_id:
+        raise HTTPException(
+            status_code=401,
+            detail={
+                "code": "INVALID_GOOGLE_TOKEN",
+                "message": "Missing subject claim in Google token",
+            },
+        )
+
+    rl_headers = check_rate_limit("parent_api", family_id)
+    _apply_rate_limit_headers(response, rl_headers)
+
+    storage = get_storage(config)
+    family_doc = storage.get_family(family_id)
+    if family_doc is not None and family_doc.get("account_status") != AccountStatus.ACTIVE.value:
+        record_auth_anomaly("suspended_account_access")
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "ACCOUNT_SUSPENDED", "message": "Family account is suspended"},
+        )
+
+    if family_doc is None:
+        storage.put_family(
+            family_id,
+            FamilySettingsV1(family_id=family_id, updated_at=now_utc).model_dump(mode="json"),
+        )
+
+    issued_at_floor = now_utc.replace(microsecond=0)
+    session_id = f"sess-{secrets.token_urlsafe(16)}"
+    email_masked = mask_email(str(claims.get("email", "")))
+    session = ParentAuthSessionV1(
+        family_id=family_id,
+        session_id=session_id,
+        device_label="web-pwa",
+        account_status=AccountStatus.ACTIVE,
+        tokens_valid_after=issued_at_floor,
+        totp_elevated_until=None,
+    )
+    storage.put_parent_session(family_id, session_id, session.model_dump(mode="json"))
+
+    set_session_cookie(
+        request,
+        response,
+        family_id=family_id,
+        session_id=session_id,
+        email_masked=email_masked,
+        provider="google.com",
+        issued_at=issued_at_floor,
+    )
+    clear_elevated_cookie(request, response)
+
+    csrf_token = derive_csrf_token(family_id, session_id)
+    totp_enrolled = _is_totp_active(storage, family_id)
+    emit_telemetry("parent_google_signin", family_id, storage=storage)
+
+    return {
+        "authenticated": True,
+        "family_id": family_id,
+        "csrf_token": csrf_token,
+        "totp_enrolled": totp_enrolled,
+        "totp_elevated": False,
+    }
+
+
+@router.get("/auth/me")
+def get_auth_me(
+    request: Request,
+    response: Response,
+) -> dict[str, Any]:
+    """Return parent session status, CSRF token, and TOTP enrollment/elevation flags."""
+    now_utc = set_server_time_header(response)
+    try:
+        principal = get_parent_principal(request, response)
+    except HTTPException as exc:
+        if exc.status_code == 401:
+            if extract_raw_session_cookie(request) is not None:
+                clear_auth_cookies(request, response)
+            return {
+                "authenticated": False,
+                "family_id": None,
+                "csrf_token": None,
+                "totp_enrolled": False,
+                "totp_elevated": False,
+            }
+        raise
+
+    storage = get_storage()
+    csrf_token = derive_csrf_token(principal.family_id, principal.session_id)
+    totp_enrolled = _is_totp_active(storage, principal.family_id)
+    totp_elevated = is_session_totp_elevated(request, principal, now_utc=now_utc)
+    return {
+        "authenticated": True,
+        "family_id": principal.family_id,
+        "csrf_token": csrf_token,
+        "totp_enrolled": totp_enrolled,
+        "totp_elevated": totp_elevated,
+    }
+
+
+@router.post("/auth/logout")
+def auth_logout(
+    request: Request,
+    response: Response,
+) -> dict[str, Any]:
+    """Revoke current parent session (if active) and clear both HttpOnly cookies."""
+    enforce_fetch_site_guard(request)
+    now_utc = set_server_time_header(response)
+
+    principal: ParentPrincipal | None = None
+    if extract_raw_session_cookie(request) is not None:
+        try:
+            principal = get_parent_principal(request, response)
+        except HTTPException as exc:
+            if exc.status_code != 401:
+                raise
+    else:
+        try:
+            principal = get_parent_principal(request, response)
+        except HTTPException as exc:
+            if exc.status_code != 401:
+                raise
+
+    if principal is not None:
+        storage = get_storage()
+        storage.update_in_transaction(
+            "parent_sessions",
+            f"{principal.family_id}:{principal.session_id}",
+            lambda cur: (
+                (
+                    ParentAuthSessionV1.model_validate(cur)
+                    .model_copy(update={"totp_elevated_until": None, "revoked_at": now_utc})
+                    .model_dump(mode="json"),
+                    None,
+                )
+                if cur is not None
+                else (None, None)
+            ),
+        )
+        emit_telemetry("parent_logout", principal.family_id, storage=storage)
+
+    clear_auth_cookies(request, response)
+    return {"authenticated": False, "logged_out": True}
+
+
 @router.post("/totp/enroll")
 def enroll_totp(
+    request: Request,
     response: Response,
     principal: ParentPrincipal = Depends(get_parent_principal),
 ) -> dict[str, Any]:
-    """Enroll or replace a family's RFC 6238 Google Authenticator TOTP secret."""
+    """Enroll a family's RFC 6238 Google Authenticator TOTP secret (one-time until recovery)."""
     rl_headers = check_rate_limit("parent_api", principal.family_id)
     _apply_rate_limit_headers(response, rl_headers)
     now_utc = set_server_time_header(response)
@@ -165,7 +427,26 @@ def enroll_totp(
         enrolled_at=now_utc,
         status=TotpStatus.PENDING,
     )
-    storage.put_totp_enrollment(principal.family_id, enrollment.model_dump(mode="json"))
+
+    def _enroll_txn(current: dict[str, Any] | None) -> tuple[dict[str, Any], bool]:
+        if current is not None:
+            existing = TotpEnrollmentV1.model_validate(current)
+            if existing.status == TotpStatus.ACTIVE:
+                return current, False
+        return enrollment.model_dump(mode="json"), True
+
+    enrolled_ok = storage.update_in_transaction(
+        "totp_enrollments", principal.family_id, _enroll_txn
+    )
+    if not enrolled_ok:
+        record_auth_anomaly("totp_reenroll_blocked")
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "TOTP_ALREADY_ACTIVE",
+                "message": "Google Authenticator TOTP is already active; use a recovery code to rotate",
+            },
+        )
 
     # Revoke any prior elevation until the newly enrolled secret is verified.
     storage.update_in_transaction(
@@ -182,6 +463,7 @@ def enroll_totp(
             else (None, None)
         ),
     )
+    clear_elevated_cookie(request, response)
 
     otpauth_uri = build_otpauth_uri(raw_secret, principal.email_masked)
     emit_telemetry("totp_enrolled", principal.family_id, storage=storage)
@@ -337,6 +619,14 @@ def verify_totp(
         f"{principal.family_id}:{principal.session_id}",
         _elevate,
     )
+    set_elevated_cookie(
+        request,
+        response,
+        family_id=principal.family_id,
+        session_id=principal.session_id,
+        now_utc=now_utc,
+        elevated_until=elevated_until,
+    )
     emit_telemetry(
         "totp_verified",
         principal.family_id,
@@ -357,6 +647,7 @@ def verify_totp(
 @router.post("/totp/recover")
 def recover_totp(
     body: TotpRecoverRequest,
+    request: Request,
     response: Response,
     principal: ParentPrincipal = Depends(get_parent_principal),
 ) -> dict[str, Any]:
@@ -437,6 +728,7 @@ def recover_totp(
     )
 
     otpauth_uri = build_otpauth_uri(new_secret, principal.email_masked)
+    clear_elevated_cookie(request, response)
     emit_telemetry(
         "totp_recovered",
         principal.family_id,
@@ -474,6 +766,7 @@ def list_sessions(
 
 @router.post("/sessions/revoke-all")
 def revoke_all_sessions(
+    request: Request,
     response: Response,
     principal: ParentPrincipal = Depends(get_parent_principal),
 ) -> dict[str, Any]:
@@ -502,6 +795,7 @@ def revoke_all_sessions(
         )
         storage.put_doc("parent_sessions", doc_id, session.model_dump(mode="json"))
 
+    clear_auth_cookies(request, response)
     emit_telemetry("sessions_revoked_all", principal.family_id, storage=storage)
     return {
         "revoked": True,
@@ -605,6 +899,7 @@ def delete_child(
 
 @router.delete("/account")
 def delete_account(
+    request: Request,
     response: Response,
     principal: ParentPrincipal = Depends(require_totp_elevated),
 ) -> dict[str, Any]:
@@ -615,5 +910,6 @@ def delete_account(
 
     storage = get_storage()
     counts = storage.delete_family_cascade(principal.family_id)
+    clear_auth_cookies(request, response)
     logger.info("family_account_deleted family_id=%s", principal.family_id)
     return {"deleted": True, "family_id": principal.family_id, "counts": counts}

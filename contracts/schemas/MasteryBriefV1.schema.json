@@ -1,0 +1,93 @@
+{
+  "$defs": {
+    "ModuleId": {
+      "enum": [
+        "phonics_echo",
+        "number_grab",
+        "sort_classify",
+        "cause_effect",
+        "story_sequence",
+        "pattern_mat",
+        "habits_emotion",
+        "book_scavenger"
+      ],
+      "title": "ModuleId",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "PII-free pedagogical mastery brief produced by MasteryAnalystAgent.",
+  "properties": {
+    "child_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Child Id",
+      "type": "string"
+    },
+    "age_years": {
+      "enum": [
+        4,
+        5,
+        6
+      ],
+      "title": "Age Years",
+      "type": "integer"
+    },
+    "curriculum_day_index": {
+      "default": 1,
+      "maximum": 180,
+      "minimum": 1,
+      "title": "Curriculum Day Index",
+      "type": "integer"
+    },
+    "mastered_modules": {
+      "items": {
+        "$ref": "#/$defs/ModuleId"
+      },
+      "title": "Mastered Modules",
+      "type": "array"
+    },
+    "struggling_modules": {
+      "items": {
+        "$ref": "#/$defs/ModuleId"
+      },
+      "title": "Struggling Modules",
+      "type": "array"
+    },
+    "recommended_modules": {
+      "items": {
+        "$ref": "#/$defs/ModuleId"
+      },
+      "title": "Recommended Modules",
+      "type": "array"
+    },
+    "target_phonics_cues": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Target Phonics Cues",
+      "type": "array"
+    },
+    "target_counting_motifs": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Target Counting Motifs",
+      "type": "array"
+    },
+    "gentle_scaffolding_note": {
+      "default": "",
+      "maxLength": 240,
+      "title": "Gentle Scaffolding Note",
+      "type": "string"
+    }
+  },
+  "required": [
+    "child_id",
+    "age_years"
+  ],
+  "title": "MasteryBriefV1",
+  "type": "object"
+}

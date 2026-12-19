@@ -17,8 +17,8 @@ consumes:
 
 # Replace the placeholder URL with the deployed mama-api Cloud Run service URL.
 x-google-backend:
-  address: https://mama-api-PLACEHOLDER.a.run.app
-  jwt_audience: https://mama-api-PLACEHOLDER.a.run.app
+  address: https://mama-api-2qurrnmu4a-el.a.run.app
+  jwt_audience: https://mama-api-2qurrnmu4a-el.a.run.app
   path_translation: APPEND_PATH_TO_ADDRESS
   deadline: 30.0
 

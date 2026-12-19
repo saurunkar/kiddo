@@ -36,10 +36,90 @@ CONSTRAINED_WS_URL = (
 )
 PRESET_VOICE_NAME = "Fola"
 MAX_EPHEMERAL_TTL_SEC = 300
-MAX_NEW_SESSION_WINDOW_SEC = 60
+HANDSHAKE_EXPIRE_SEC = 60
+MAX_NEW_SESSION_WINDOW_SEC = HANDSHAKE_EXPIRE_SEC
 
 VALID_THINKING_LEVELS: frozenset[str] = frozenset({"MINIMAL", "LOW", "MEDIUM", "HIGH"})
 _NON_BLOCKING_TOOL_LEVELS: frozenset[str] = frozenset({"LOW", "MEDIUM", "HIGH"})
+
+DEFAULT_LIVE4_UI_TOOLS: list[dict[str, Any]] = [
+    {
+        "function_declarations": [
+            {
+                "name": "highlight_hint_target",
+                "description": (
+                    "Gently pulse and highlight an on-screen visual card or object "
+                    "to guide the child during the voice turn."
+                ),
+                "behavior": "NON_BLOCKING",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "target_id": {
+                            "type": "STRING",
+                            "description": "ID or label of the visual target to highlight.",
+                        }
+                    },
+                    "required": ["target_id"],
+                },
+            },
+            {
+                "name": "trigger_mama_expression",
+                "description": (
+                    "Switch Mama mascot's facial animation on stage while speaking or celebrating."
+                ),
+                "behavior": "NON_BLOCKING",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "expression": {
+                            "type": "STRING",
+                            "enum": [
+                                "idle",
+                                "listening",
+                                "speaking",
+                                "encouraging",
+                                "soft_wrap_wave",
+                            ],
+                        }
+                    },
+                    "required": ["expression"],
+                },
+            },
+            {
+                "name": "replay_slow_phonics",
+                "description": "Display and chime a slow syllable/phonics breakdown on screen.",
+                "behavior": "NON_BLOCKING",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "phonics_cue": {
+                            "type": "STRING",
+                            "description": "Short phonics cue such as '/m/ - ma - mango'.",
+                        }
+                    },
+                    "required": ["phonics_cue"],
+                },
+            },
+            {
+                "name": "complete_voice_scene",
+                "description": (
+                    "Mark the current voice scene gently completed after the child responds warmly."
+                ),
+                "behavior": "NON_BLOCKING",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "encouragement_badge": {
+                            "type": "STRING",
+                            "description": "Short celebratory badge label like 'star_smile'.",
+                        }
+                    },
+                },
+            },
+        ]
+    }
+]
 
 _BASE_SAFETY_GUIDANCE = (
     "Use warm, playful, encouraging language appropriate for ages 4 to 6. "
@@ -171,13 +251,22 @@ def build_live4_setup(
     *,
     thinking_level: str = "MINIMAL",
     tools: list[dict[str, Any]] | None = None,
+    include_default_ui_tools: bool = True,
 ) -> dict[str, Any]:
     """Build a ZDR-compliant Gemini 4 Live setup payload for a child voice turn.
 
     Explicitly omits SessionResumptionConfig / session_resumption so no session
-    state is retained server-side.
+    state is retained server-side. Injects child-safe `NON_BLOCKING` UI stage
+    tools by default unless custom `tools` are supplied or `include_default_ui_tools=False`.
     """
-    _validate_thinking_and_tools(thinking_level, tools)
+    import copy
+
+    effective_tools = (
+        tools
+        if tools is not None
+        else (copy.deepcopy(DEFAULT_LIVE4_UI_TOOLS) if include_default_ui_tools else None)
+    )
+    _validate_thinking_and_tools(thinking_level, effective_tools)
 
     scene_prompt = _resolve_scene_prompt(child, scene)
     system_text = _build_system_instruction_text(child, scene)
@@ -240,8 +329,8 @@ def build_live4_setup(
         ],
     }
 
-    if tools is not None:
-        setup["tools"] = tools
+    if effective_tools is not None:
+        setup["tools"] = effective_tools
 
     # ZDR guarantee: SessionResumptionConfig / session_resumption is deliberately omitted.
     return setup
@@ -263,6 +352,8 @@ class _ActiveSession:
     scene_id: str
     expires_at_monotonic: float
     expires_at_utc: str
+    handshake_expire_sec: int = HANDSHAKE_EXPIRE_SEC
+    uses: int = 1
 
 
 def _mint_ephemeral_token_via_genai(
@@ -271,15 +362,17 @@ def _mint_ephemeral_token_via_genai(
     model: str,
     setup: dict[str, Any],
     ttl_sec: int,
+    handshake_expire_sec: int = HANDSHAKE_EXPIRE_SEC,
 ) -> str:
     """Mint a single-use ephemeral auth token using google-genai v1beta auth_tokens."""
     from google import genai
     from google.genai import types
 
     now = datetime.now(timezone.utc)
+    effective_handshake_sec = max(1, min(int(ttl_sec), int(handshake_expire_sec)))
     expire_time = (now + timedelta(seconds=ttl_sec)).isoformat().replace("+00:00", "Z")
     new_session_expire_time = (
-        now + timedelta(seconds=min(ttl_sec, MAX_NEW_SESSION_WINDOW_SEC))
+        now + timedelta(seconds=effective_handshake_sec)
     ).isoformat().replace("+00:00", "Z")
 
     system_parts = setup.get("system_instruction", {}).get("parts", [])
@@ -394,7 +487,9 @@ class LiveVoiceSessionManager:
         )
 
         ttl_sec = min(int(timer_remaining_sec), MAX_EPHEMERAL_TTL_SEC)
+        handshake_expire_sec = min(ttl_sec, HANDSHAKE_EXPIRE_SEC)
         now_monotonic = time.monotonic()
+        now_utc = datetime.now(timezone.utc)
 
         with self._lock:
             self._prune_expired_locked(now_monotonic)
@@ -402,8 +497,11 @@ class LiveVoiceSessionManager:
                 return self._fallback(child.child_id, scene, "CONCURRENT_SESSION_LIMIT")
 
             session_id = f"lv-{secrets.token_urlsafe(16)}"
-            expires_at_utc = (
-                datetime.now(timezone.utc) + timedelta(seconds=ttl_sec)
+            expires_at_utc = (now_utc + timedelta(seconds=ttl_sec)).isoformat().replace(
+                "+00:00", "Z"
+            )
+            handshake_expires_at_utc = (
+                now_utc + timedelta(seconds=handshake_expire_sec)
             ).isoformat().replace("+00:00", "Z")
             active = _ActiveSession(
                 session_id=session_id,
@@ -411,19 +509,22 @@ class LiveVoiceSessionManager:
                 scene_id=scene.scene_id,
                 expires_at_monotonic=now_monotonic + ttl_sec,
                 expires_at_utc=expires_at_utc,
+                handshake_expire_sec=handshake_expire_sec,
+                uses=1,
             )
             self._active_by_child[child.child_id] = active
             self._sessions[session_id] = active
 
         ephemeral_token: str | None = None
         api_key = os.getenv("GEMINI_API_KEY", "").strip()
-        if use_live_api and api_key:
+        if (use_live_api or config.enable_live_ai) and api_key:
             try:
                 ephemeral_token = _mint_ephemeral_token_via_genai(
                     api_key=api_key,
                     model=LIVE_MODEL,
                     setup=setup,
                     ttl_sec=ttl_sec,
+                    handshake_expire_sec=handshake_expire_sec,
                 )
             except Exception as exc:  # pragma: no cover - defensive live API boundary
                 self.revoke_session(child.child_id, session_id)
@@ -449,6 +550,8 @@ class LiveVoiceSessionManager:
                     "scene_id": scene.scene_id,
                     "session_id": session_id,
                     "model": LIVE_MODEL,
+                    "uses": 1,
+                    "handshake_expire_sec": handshake_expire_sec,
                     "expire_in_sec": ttl_sec,
                     "env": config.env,
                     "live_api_token_issued": ephemeral_token is not None,
@@ -461,6 +564,9 @@ class LiveVoiceSessionManager:
             "session_id": session_id,
             "ws_url": CONSTRAINED_WS_URL,
             "model": LIVE_MODEL,
+            "uses": 1,
+            "handshake_expire_sec": handshake_expire_sec,
+            "handshake_expires_at": handshake_expires_at_utc,
             "expire_in_sec": ttl_sec,
             "expires_at": expires_at_utc,
             "setup": setup,
@@ -469,6 +575,7 @@ class LiveVoiceSessionManager:
         }
         if ephemeral_token is not None:
             descriptor["ephemeral_token"] = ephemeral_token
+            descriptor["auth_token"] = ephemeral_token
         return descriptor
 
     def revoke_session(self, child_id: str, session_id: str) -> bool:

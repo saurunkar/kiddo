@@ -9,7 +9,11 @@ AI_REGION="${AI_REGION:-global}"
 REPO="${REPO:-mama-repo}"
 IMAGE_NAME="${IMAGE_NAME:-mama-api}"
 SECRET_NAME="${SECRET_NAME:-gemini-api-key}"
+PII_SECRET_NAME="${PII_SECRET_NAME:-mama-pii-key}"
+COOKIE_SECRET_NAME="${COOKIE_SECRET_NAME:-mama-cookie-secret}"
 ASSETS_BUCKET="${ASSETS_BUCKET:-mama-assets-${PROJECT_ID}}"
+STATE_BUCKET="${STATE_BUCKET:-mama-state-${PROJECT_ID}}"
+BUILDER_PRINCIPALS="${BUILDER_PRINCIPALS:-devstar4819@gcplab.me}"
 
 API_RUNTIME_SA="${API_RUNTIME_SA:-mama-api-sa@${PROJECT_ID}.iam.gserviceaccount.com}"
 WORKER_RUNTIME_SA="${WORKER_RUNTIME_SA:-mama-worker-sa@${PROJECT_ID}.iam.gserviceaccount.com}"
@@ -57,12 +61,26 @@ for SA in "${API_RUNTIME_SA}" "${WORKER_RUNTIME_SA}" "${PARENT_AGENT_RUNTIME_SA}
     --role="roles/secretmanager.secretAccessor"
 done
 
+for API_SECRET in "${PII_SECRET_NAME}" "${COOKIE_SECRET_NAME}"; do
+  gcloud secrets add-iam-policy-binding "${API_SECRET}" \
+    --project="${PROJECT_ID}" \
+    --member="serviceAccount:${API_RUNTIME_SA}" \
+    --role="roles/secretmanager.secretAccessor"
+done
+
 echo "==> [4/4] Deploying Cloud Run Gen2 services in ${REGION}"
+PII_REF="${PII_SECRET_NAME}:latest"
+COOKIE_REF="${COOKIE_SECRET_NAME}:latest"
+
 deploy_service() {
   local service_name="$1"
   local service_role="$2"
   local service_sa="$3"
   local ingress="$4"
+  local memory_limit="$5"
+  local extra_env="$6"
+  local secret_spec="$7"
+  shift 7
 
   gcloud run deploy "${service_name}" \
     --project="${PROJECT_ID}" \
@@ -76,15 +94,42 @@ deploy_service() {
     --concurrency=80 \
     --max-instances=10 \
     --cpu=1 \
-    --memory=1Gi \
+    --memory="${memory_limit}" \
     --timeout=300 \
-    --set-env-vars="GCP_PROJECT=${PROJECT_ID},GCP_REGION=${REGION},VERTEX_AI_LOCATION=${AI_REGION},MAMA_ASSETS_BUCKET=${ASSETS_BUCKET},OTEL_SERVICE_NAME=${service_name},SERVICE_ROLE=${service_role}" \
-    --set-secrets="GEMINI_API_KEY=${SECRET_NAME}:latest"
+    --set-env-vars="GCP_PROJECT=${PROJECT_ID},GCP_REGION=${REGION},VERTEX_AI_LOCATION=${AI_REGION},MAMA_ASSETS_BUCKET=${ASSETS_BUCKET},OTEL_SERVICE_NAME=${service_name},SERVICE_ROLE=${service_role}${extra_env}" \
+    --set-secrets="${secret_spec}" \
+    "$@"
 }
 
-deploy_service "mama-api" "api" "${API_RUNTIME_SA}" "all"
-deploy_service "mama-curriculum-worker" "worker" "${WORKER_RUNTIME_SA}" "internal"
-deploy_service "mama-parent-agent" "parent-agent" "${PARENT_AGENT_RUNTIME_SA}" "internal"
+deploy_service \
+  "mama-parent-agent" \
+  "parent-agent" \
+  "${PARENT_AGENT_RUNTIME_SA}" \
+  "internal" \
+  "1Gi" \
+  ",ENABLE_LIVE_AI=true" \
+  "GEMINI_API_KEY=${SECRET_NAME}:latest"
+
+deploy_service \
+  "mama-curriculum-worker" \
+  "worker" \
+  "${WORKER_RUNTIME_SA}" \
+  "all" \
+  "2Gi" \
+  ",STORAGE_BACKEND=gcs,MAMA_STATE_BUCKET=${STATE_BUCKET},ENABLE_LIVE_AI=true,PARENT_AGENT_URL=https://mama-parent-agent-753201292914.asia-south1.run.app" \
+  "GEMINI_API_KEY=${SECRET_NAME}:latest" \
+  --network=default \
+  --subnet=default \
+  --vpc-egress=all-traffic
+
+deploy_service \
+  "mama-api" \
+  "api" \
+  "${API_RUNTIME_SA}" \
+  "all" \
+  "1Gi" \
+  ",STORAGE_BACKEND=gcs,MAMA_STATE_BUCKET=${STATE_BUCKET},ENABLE_LIVE_AI=true,CLOUD_TASKS_ENABLED=true,CLOUD_TASKS_QUEUE=mama-pack-jobs,WORKER_URL=https://mama-curriculum-worker-753201292914.asia-south1.run.app,PARENT_AGENT_URL=https://mama-parent-agent-753201292914.asia-south1.run.app,BUILDER_ALLOWED_PRINCIPALS=${BUILDER_PRINCIPALS}" \
+  "GEMINI_API_KEY=${SECRET_NAME}:latest,MAMA_PII_KEY_B64=${PII_REF},MAMA_COOKIE_SECRET=${COOKIE_REF}"
 
 echo "==> Granting roles/run.invoker on mama-api to ${GATEWAY_INVOKER_SA}"
 gcloud run services add-iam-policy-binding "mama-api" \

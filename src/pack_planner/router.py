@@ -86,6 +86,25 @@ async def plan_pack_worker(
         max_retries=body.max_retries,
         config=config,
     )
+    if not used_fallback:
+        try:
+            from src.storage.repository import get_storage
+
+            day_idx = ((body.child.curriculum_day_index - 1) % 180) + 1
+            doc_key = f"{body.child.family_id}:{body.child.child_id}:d{day_idx:03d}"
+            get_storage().put_doc(
+                "daily_packs",
+                doc_key,
+                {
+                    "family_id": body.child.family_id,
+                    "child_id": body.child.child_id,
+                    "day_index": day_idx,
+                    "date_ist": body.date_ist,
+                    "pack": pack.model_dump(mode="json"),
+                },
+            )
+        except Exception:
+            pass
     return PlanPackResponse(
         pack=pack,
         gate_result=gate_result,

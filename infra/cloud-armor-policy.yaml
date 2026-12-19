@@ -1,7 +1,7 @@
 # Google Cloud Armor security policy for Mama Educator edge protection.
 # Import with:
-#   gcloud compute security-policies import mama-api-edge-policy \
-#     --source=infra/cloud-armor-policy.yaml --global
+#   gcloud compute security-policies import mama-waf-policy \
+#     --file-name=infra/cloud-armor-policy.yaml --file-format=yaml --global
 name: mama-api-edge-policy
 description: >
   Tier-1 perimeter protection: 60 rpm/IP general, 10 rpm/IP on /v1/auth/*,
@@ -20,11 +20,11 @@ advancedOptionsConfig:
 
 rules:
   - priority: 1000
-    description: Strict auth rate limit (10 rpm per IP on /v1/auth/*)
+    description: Strict auth rate limit (10 rpm per IP on /v1/auth/*, /v1/parent/auth*, /v1/parent/totp*)
     preview: false
     match:
       expr:
-        expression: "request.path.startsWith('/v1/auth/')"
+        expression: "request.path.startsWith('/v1/auth/') || request.path.startsWith('/v1/parent/auth') || request.path.startsWith('/v1/parent/totp')"
     action: throttle
     rateLimitOptions:
       conformAction: allow
@@ -40,7 +40,7 @@ rules:
     match:
       expr:
         expression: "has(request.headers['content-length']) && request.headers['content-length'].matches('^[0-9]+$') && int(request.headers['content-length']) > 1048576"
-    action: deny(413)
+    action: deny(403)
 
   - priority: 1200
     description: General API rate limit (60 rpm per IP)

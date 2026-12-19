@@ -2,6 +2,7 @@
 
 from src.live_voice.live4_service import (
     CONSTRAINED_WS_URL,
+    DEFAULT_LIVE4_UI_TOOLS,
     LIVE_MODEL,
     MAX_EPHEMERAL_TTL_SEC,
     SUPPORTED_LANGUAGE_INSTRUCTIONS,
@@ -21,6 +22,7 @@ from src.live_voice.router import (
 
 __all__ = [
     "CONSTRAINED_WS_URL",
+    "DEFAULT_LIVE4_UI_TOOLS",
     "LIVE_MODEL",
     "MAX_EPHEMERAL_TTL_SEC",
     "SUPPORTED_LANGUAGE_INSTRUCTIONS",

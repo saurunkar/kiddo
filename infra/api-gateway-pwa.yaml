@@ -1,0 +1,490 @@
+swagger: "2.0"
+info:
+  title: Mama Educator Public PWA and Customer API Gateway
+  description: >
+    GCP API Gateway OpenAPI 2.0 specification serving the Mama Educator static PWA,
+    read-only Evergreen catalog assets, and customer /v1/** API routes backed by
+    Cloud Run (asia-south1) via keyless service-to-service OIDC authentication.
+    Internal builder (/internal/**) and A2A (/a2a/**) endpoints are strictly omitted.
+  version: "1.1.0"
+
+schemes:
+  - https
+
+x-google-backend:
+  address: https://mama-api-2qurrnmu4a-el.a.run.app
+  jwt_audience: https://mama-api-2qurrnmu4a-el.a.run.app
+  path_translation: APPEND_PATH_TO_ADDRESS
+  deadline: 60.0
+
+paths:
+  /:
+    get:
+      summary: Serve Mama Educator PWA entry HTML
+      operationId: getPwaRoot
+      responses:
+        "200":
+          description: PWA HTML shell
+
+  /index.html:
+    get:
+      summary: Serve Mama Educator PWA index.html
+      operationId: getPwaIndexHtml
+      responses:
+        "200":
+          description: PWA HTML shell
+
+  /manifest.webmanifest:
+    get:
+      summary: Serve Web App Manifest
+      operationId: getPwaManifest
+      responses:
+        "200":
+          description: Web App Manifest JSON
+
+  /sw.js:
+    get:
+      summary: Serve offline-first Service Worker script
+      operationId: getPwaServiceWorker
+      responses:
+        "200":
+          description: Service Worker JavaScript
+
+  /favicon.ico:
+    get:
+      summary: Serve PWA favicon
+      operationId: getPwaFavicon
+      responses:
+        "200":
+          description: Favicon asset
+
+  /assets/{asset}:
+    parameters:
+      - name: asset
+        in: path
+        required: true
+        type: string
+    get:
+      summary: Serve hashed Vite static bundle asset
+      operationId: getPwaAsset
+      responses:
+        "200":
+          description: Static JS/CSS/font bundle asset
+
+  /icons/{icon}:
+    parameters:
+      - name: icon
+        in: path
+        required: true
+        type: string
+    get:
+      summary: Serve PWA icon asset
+      operationId: getPwaIcon
+      responses:
+        "200":
+          description: Static icon asset
+
+  /catalog/evergreen_v1/{item}:
+    parameters:
+      - name: item
+        in: path
+        required: true
+        type: string
+    get:
+      summary: Serve top-level Evergreen catalog artifact (manifest.json, packs_540.jsonl.gz)
+      operationId: getCatalogRootItem
+      responses:
+        "200":
+          description: Evergreen catalog file
+
+  /catalog/evergreen_v1/{folder}/{item}:
+    parameters:
+      - name: folder
+        in: path
+        required: true
+        type: string
+      - name: item
+        in: path
+        required: true
+        type: string
+    get:
+      summary: Serve nested Evergreen catalog asset (sprites, audio, animations)
+      operationId: getCatalogNestedItem
+      responses:
+        "200":
+          description: Evergreen media asset
+
+  /v1/public/client-config:
+    get:
+      summary: Fetch public non-secret PWA runtime configuration
+      operationId: getPublicClientConfig
+      responses:
+        "200":
+          description: Public client configuration payload
+
+  /v1/evergreen/manifest:
+    get:
+      summary: Fetch Evergreen 540-pack catalog integrity manifest
+      operationId: getEvergreenManifest
+      responses:
+        "200":
+          description: EvergreenCatalogManifestV1
+
+  /v1/evergreen/assets:
+    get:
+      summary: List bundled Evergreen media assets
+      operationId: listEvergreenAssets
+      responses:
+        "200":
+          description: List of AssetRef descriptors
+
+  /v1/evergreen/packs/{age_years}/{day_index}:
+    parameters:
+      - name: age_years
+        in: path
+        required: true
+        type: integer
+      - name: day_index
+        in: path
+        required: true
+        type: integer
+    get:
+      summary: Fetch template DailyPackV1 by age band and day index
+      operationId: getEvergreenPack
+      responses:
+        "200":
+          description: DailyPackV1 payload
+        "404":
+          description: Pack not found
+
+  /v1/evergreen/child/{child_id}/today:
+    parameters:
+      - name: child_id
+        in: path
+        required: true
+        type: string
+    get:
+      summary: Fetch hydrated DailyPackV1 for an authenticated family's child
+      operationId: getHydratedChildTodayPack
+      responses:
+        "200":
+          description: Hydrated DailyPackV1 payload
+        "401":
+          description: Unauthorized
+        "404":
+          description: Child or pack not found
+
+  /v1/parent/auth/google:
+    post:
+      summary: Exchange Google Web Sign-In ID token for HttpOnly session cookie
+      operationId: signInParentWithGoogle
+      responses:
+        "200":
+          description: Authenticated session state and CSRF token
+        "401":
+          description: Invalid Google ID token
+
+  /v1/parent/auth/me:
+    get:
+      summary: Inspect current parent cookie session and CSRF token
+      operationId: getParentAuthStatus
+      responses:
+        "200":
+          description: Current authentication and TOTP elevation status
+
+  /v1/parent/auth/logout:
+    post:
+      summary: Clear parent session and TOTP elevation cookies
+      operationId: logoutParentSession
+      responses:
+        "200":
+          description: Logged out
+
+  /v1/parent/totp/enroll:
+    post:
+      summary: Enroll RFC 6238 Google Authenticator TOTP for a family account
+      operationId: enrollParentTotp
+      responses:
+        "200":
+          description: One-time TOTP enrollment payload
+        "401":
+          description: Unauthorized
+        "409":
+          description: TOTP already active
+
+  /v1/parent/totp/verify:
+    post:
+      summary: Verify 6-digit TOTP code and set 15-minute elevation cookie
+      operationId: verifyParentTotp
+      responses:
+        "200":
+          description: TOTP verified and session elevated
+        "401":
+          description: Invalid or replayed TOTP code
+        "429":
+          description: Lockout or rate limit exceeded
+
+  /v1/parent/totp/recover:
+    post:
+      summary: Rotate TOTP enrollment using a single-use backup recovery code
+      operationId: recoverParentTotp
+      responses:
+        "200":
+          description: TOTP rotated
+        "401":
+          description: Invalid backup code
+
+  /v1/parent/sessions:
+    get:
+      summary: List active parent sessions for the family
+      operationId: listParentSessions
+      responses:
+        "200":
+          description: Session list
+
+  /v1/parent/sessions/revoke-all:
+    post:
+      summary: Revoke all parent sessions across devices
+      operationId: revokeAllParentSessions
+      responses:
+        "200":
+          description: All sessions revoked
+
+  /v1/parent/consent:
+    get:
+      summary: Fetch active DPDP Verifiable Parental Consent receipt
+      operationId: getParentConsent
+      responses:
+        "200":
+          description: Consent status and history
+    post:
+      summary: Record DPDP Verifiable Parental Consent receipt
+      operationId: recordParentConsent
+      responses:
+        "200":
+          description: Consent receipt recorded
+    delete:
+      summary: Revoke DPDP parental consent
+      operationId: revokeParentConsent
+      responses:
+        "200":
+          description: Consent revoked
+
+  /v1/parent/children:
+    get:
+      summary: List sibling ChildProfileV1 records for the verified family
+      operationId: listParentChildren
+      responses:
+        "200":
+          description: List of child profiles
+    post:
+      summary: Create a sibling child profile (VPC + TOTP elevated)
+      operationId: createParentChild
+      responses:
+        "201":
+          description: Created ChildProfileV1
+
+  /v1/parent/children/{child_id}:
+    parameters:
+      - name: child_id
+        in: path
+        required: true
+        type: string
+    get:
+      summary: Fetch a single child profile
+      operationId: getParentChild
+      responses:
+        "200":
+          description: ChildProfileV1
+    put:
+      summary: Replace/update child profile settings (TOTP elevated)
+      operationId: updateParentChildPut
+      responses:
+        "200":
+          description: Updated ChildProfileV1
+    patch:
+      summary: Partially update child profile settings (TOTP elevated)
+      operationId: updateParentChildPatch
+      responses:
+        "200":
+          description: Updated ChildProfileV1
+    delete:
+      summary: Cascading DPDP deletion of a child profile (TOTP elevated)
+      operationId: deleteParentChild
+      responses:
+        "200":
+          description: Child deleted
+
+  /v1/parent/quarantine:
+    get:
+      summary: List quarantined safety-review artifacts for the family
+      operationId: listParentQuarantine
+      responses:
+        "200":
+          description: QuarantineListResponse
+
+  /v1/parent/quarantine/{artifact_id}/review:
+    parameters:
+      - name: artifact_id
+        in: path
+        required: true
+        type: string
+    post:
+      summary: Approve or reject a quarantined artifact
+      operationId: reviewParentQuarantine
+      responses:
+        "200":
+          description: Updated QuarantineItem
+
+  /v1/parent/account:
+    delete:
+      summary: Cascading DPDP deletion of the entire family account (TOTP elevated)
+      operationId: deleteParentAccount
+      responses:
+        "200":
+          description: Family account deleted
+
+  /v1/parent/quotas:
+    get:
+      summary: Fetch family daily AI quota ledger
+      operationId: getParentQuotas
+      responses:
+        "200":
+          description: UsageQuotaLedgerV1
+
+  /v1/timer/{child_id}:
+    parameters:
+      - name: child_id
+        in: path
+        required: true
+        type: string
+    get:
+      summary: Read authoritative per-child daily TimerLedger
+      operationId: getChildTimerState
+      responses:
+        "200":
+          description: TimerLedger snapshot
+
+  /v1/timer/heartbeat:
+    post:
+      summary: Submit monotonic play-time heartbeat with 20s server lease reconciliation
+      operationId: postTimerHeartbeat
+      responses:
+        "200":
+          description: Updated TimerLedger snapshot
+
+  /v1/timer/pause:
+    post:
+      summary: Pause or resume a child's daily timer
+      operationId: postTimerPause
+      responses:
+        "200":
+          description: Updated TimerLedger snapshot
+
+  /v1/timer/override:
+    post:
+      summary: Apply TOTP-elevated same-day timer cap override
+      operationId: postTimerOverride
+      responses:
+        "200":
+          description: Updated TimerLedger snapshot
+
+  /v1/voice/live-token:
+    post:
+      summary: Mint single-use constrained Gemini Live ephemeral voice token
+      operationId: mintLiveVoiceToken
+      responses:
+        "200":
+          description: Ephemeral token or offline fallback descriptor
+
+  /v1/voice/live-token/{session_id}:
+    parameters:
+      - name: session_id
+        in: path
+        required: true
+        type: string
+    delete:
+      summary: Revoke an active live voice session
+      operationId: revokeLiveVoiceToken
+      responses:
+        "200":
+          description: RevokeSessionResponse
+
+  /v1/books/upload-url:
+    post:
+      summary: Issue scoped 24h quarantine upload descriptor for parent book PDF/photo
+      operationId: createBookUploadUrl
+      responses:
+        "200":
+          description: UploadUrlResponse
+
+  /v1/books/ingest:
+    post:
+      summary: Validate, EXIF-strip, and extract a TTL-scoped ConceptCardV1
+      operationId: ingestBookUpload
+      responses:
+        "200":
+          description: IngestResponse
+
+  /v1/books/concept-cards:
+    get:
+      summary: List active derived ConceptCardV1 records for the family
+      operationId: listConceptCards
+      responses:
+        "200":
+          description: ConceptCardListResponse
+
+  /v1/books/concept-cards/{card_id}:
+    parameters:
+      - name: card_id
+        in: path
+        required: true
+        type: string
+    delete:
+      summary: Delete a derived ConceptCardV1
+      operationId: deleteConceptCard
+      responses:
+        "200":
+          description: DeleteCardResponse
+
+  /v1/books/jobs/{job_id}:
+    parameters:
+      - name: job_id
+        in: path
+        required: true
+        type: string
+    get:
+      summary: Check book ingestion job status
+      operationId: getBookIngestionJob
+      responses:
+        "200":
+          description: BookIngestionJobV1
+
+  /v1/packs/daily:
+    get:
+      summary: Fetch daily approved curriculum pack
+      operationId: getDailyPack
+      responses:
+        "200":
+          description: DailyPackV1
+
+  /v1/packs/{pack_id}:
+    parameters:
+      - name: pack_id
+        in: path
+        required: true
+        type: string
+    get:
+      summary: Fetch DailyPackV1 by pack_id
+      operationId: getPackById
+      responses:
+        "200":
+          description: DailyPackV1
+
+  /v1/packs/generate:
+    post:
+      summary: Queue custom pack generation
+      operationId: generateCustomPack
+      responses:
+        "202":
+          description: Queued

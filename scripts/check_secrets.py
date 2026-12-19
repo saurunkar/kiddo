@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Iterable
 
 IGNORED_DIRS: frozenset[str] = frozenset(
-    {".venv", ".git", "WORK_Repos", "__pycache__", ".pytest_cache", "node_modules"}
+    {".venv", ".git", "WORK_Repos", "__pycache__", ".pytest_cache", "node_modules", "dist"}
 )
 
 # Files where documented glob literals (e.g. client_secret*.json) are allowed.
@@ -54,6 +54,12 @@ SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 # High-entropy literal assignments for *_KEY, *_SECRET, *_TOKEN, *_PASSWORD.
 _ASSIGNMENT_RE = re.compile(
     r"""(?<![A-Za-z0-9_])([A-Za-z][A-Za-z0-9_]*_(?:KEY|SECRET|TOKEN|PASSWORD))\s*(?::=|=|:)\s*(?:"([^"\r\n]{16,})"|'([^'\r\n]{16,})'|([^\s"'#;,()\[\]{}]+)(?!\s*\())""",
+    re.IGNORECASE,
+)
+
+# Forbidden public client-exposed VITE_* secret/key/token/password assignments in web/.
+_VITE_SECRET_ENV_RE = re.compile(
+    r"\bVITE_[A-Za-z0-9_]*(?:SECRET|KEY|TOKEN|PASSWORD)[A-Za-z0-9_]*\s*(?::=|=|:)",
     re.IGNORECASE,
 )
 
@@ -241,10 +247,18 @@ def check_android_manifest(rel_path: str, text: str) -> list[Finding]:
     return findings
 
 
+def _is_web_path(rel_path: str) -> bool:
+    norm = rel_path.replace("\\", "/").lstrip("./")
+    return norm.startswith("web/")
+
+
 def scan_line_for_secrets(rel_path: str, line_no: int, line: str) -> list[Finding]:
     """Scan a single line for secret regexes and high-entropy credential assignments."""
     findings: list[Finding] = []
     basename = Path(rel_path).name
+
+    if _is_web_path(rel_path) and _VITE_SECRET_ENV_RE.search(line):
+        findings.append(Finding(path=rel_path, line=line_no, rule_id="POLICY-VITE-SECRET-ENV"))
 
     for rule_id, pattern in SECRET_PATTERNS:
         if pattern.search(line):

@@ -33,6 +33,11 @@ def set_oidc_verifier(verifier: OidcVerifier | None) -> None:
     _custom_oidc_verifier = verifier
 
 
+def get_oidc_verifier() -> OidcVerifier | None:
+    """Return the active internal OIDC verifier hook, if configured."""
+    return _custom_oidc_verifier
+
+
 def _resolve_family_id(
     request: Request,
     x_family_id: str | None = Header(default=None, alias="X-Family-Id"),

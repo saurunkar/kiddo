@@ -1,0 +1,91 @@
+{
+  "$defs": {
+    "LiveUiToolName": {
+      "enum": [
+        "highlight_hint_target",
+        "trigger_mama_expression",
+        "replay_slow_phonics",
+        "complete_voice_scene"
+      ],
+      "title": "LiveUiToolName",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Validated NON_BLOCKING UI function call emitted by gemini-4-live.",
+  "properties": {
+    "call_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Call Id",
+      "type": "string"
+    },
+    "tool_name": {
+      "$ref": "#/$defs/LiveUiToolName"
+    },
+    "target_id": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Target Id"
+    },
+    "expression": {
+      "anyOf": [
+        {
+          "enum": [
+            "idle",
+            "listening",
+            "speaking",
+            "encouraging",
+            "soft_wrap_wave"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Expression"
+    },
+    "phonics_cue": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Phonics Cue"
+    },
+    "encouragement_badge": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Encouragement Badge"
+    }
+  },
+  "required": [
+    "call_id",
+    "tool_name"
+  ],
+  "title": "LiveUiToolCallV1",
+  "type": "object"
+}

@@ -305,6 +305,15 @@ class InMemoryStorageBackend(StorageBackend):
                 for doc_id in to_delete:
                     del self._store[collection][doc_id]
                 counts[collection] = len(to_delete)
+            lease_prefix = f"timer_lease:{family_id}:{child_id}:"
+            gs_child_keys = [
+                doc_id
+                for doc_id, doc in self._store["global_state"].items()
+                if doc_id.startswith(lease_prefix)
+                or (doc.get("family_id") == family_id and doc.get("child_id") == child_id)
+            ]
+            for doc_id in gs_child_keys:
+                del self._store["global_state"][doc_id]
         return counts
 
     def delete_family_cascade(self, family_id: str) -> dict[str, int]:
@@ -322,12 +331,13 @@ class InMemoryStorageBackend(StorageBackend):
                     del self._store[collection][doc_id]
                 counts[collection] = len(to_delete)
 
-            # Remove family-scoped global_state override/revocation records
+            # Remove family-scoped global_state override/revocation/lease records
             gs_to_delete = [
                 doc_id
                 for doc_id, doc in self._store["global_state"].items()
                 if doc.get("family_id") == family_id
                 or doc_id.endswith(f":{family_id}")
+                or f":{family_id}:" in doc_id
             ]
             for doc_id in gs_to_delete:
                 del self._store["global_state"][doc_id]
@@ -473,7 +483,15 @@ def get_storage(config: AppConfig | None = None) -> StorageBackend:
     with _storage_lock:
         if _storage_instance is None:
             cfg = config or get_config()
-            if cfg.storage_backend.lower() == "firestore":
+            backend_name = cfg.storage_backend.strip().lower()
+            if backend_name == "gcs":
+                from src.storage.gcs_backend import GcsAtomicStorageBackend
+
+                _storage_instance = GcsAtomicStorageBackend(
+                    bucket_name=cfg.state_bucket,
+                    project=cfg.gcp_project,
+                )
+            elif backend_name == "firestore":
                 _storage_instance = FirestoreStorageBackend(project=cfg.gcp_project)
             else:
                 _storage_instance = InMemoryStorageBackend()

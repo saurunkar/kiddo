@@ -566,6 +566,58 @@ class TelemetryEventV1(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Group 10: Agentic Mastery Brief & Live UI Tool Call Contracts
+# ---------------------------------------------------------------------------
+
+
+class LiveUiToolName(str, Enum):
+    HIGHLIGHT_HINT_TARGET = "highlight_hint_target"
+    TRIGGER_MAMA_EXPRESSION = "trigger_mama_expression"
+    REPLAY_SLOW_PHONICS = "replay_slow_phonics"
+    COMPLETE_VOICE_SCENE = "complete_voice_scene"
+
+
+class MasteryBriefV1(BaseModel):
+    """PII-free pedagogical mastery brief produced by MasteryAnalystAgent."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    child_id: str = Field(min_length=1, max_length=128)
+    age_years: Literal[4, 5, 6]
+    curriculum_day_index: int = Field(default=1, ge=1, le=180)
+    mastered_modules: list[ModuleId] = Field(default_factory=list)
+    struggling_modules: list[ModuleId] = Field(default_factory=list)
+    recommended_modules: list[ModuleId] = Field(default_factory=list)
+    target_phonics_cues: list[str] = Field(default_factory=list, max_length=8)
+    target_counting_motifs: list[str] = Field(default_factory=list, max_length=8)
+    gentle_scaffolding_note: str = Field(default="", max_length=240)
+
+    @field_validator("gentle_scaffolding_note")
+    @classmethod
+    def _forbid_raw_pii_markers(cls, value: str) -> str:
+        lowered = value.lower()
+        for bad in ("display_name", "email", "ad_id", "gaid"):
+            if bad in lowered:
+                raise ValueError(f"MasteryBriefV1 forbids PII marker: {bad}")
+        return value
+
+
+class LiveUiToolCallV1(BaseModel):
+    """Validated NON_BLOCKING UI function call emitted by gemini-4-live."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    call_id: str = Field(min_length=1, max_length=128)
+    tool_name: LiveUiToolName
+    target_id: str | None = Field(default=None, max_length=64)
+    expression: Literal[
+        "idle", "listening", "speaking", "encouraging", "soft_wrap_wave"
+    ] | None = None
+    phonics_cue: str | None = Field(default=None, max_length=64)
+    encouragement_badge: str | None = Field(default=None, max_length=64)
+
+
+# ---------------------------------------------------------------------------
 # JSON Schema Export Helpers
 # ---------------------------------------------------------------------------
 
@@ -594,6 +646,8 @@ ALL_MODELS: dict[str, type[BaseModel]] = {
     "UsageQuotaLedgerV1": UsageQuotaLedgerV1,
     "RateLimitPolicyV1": RateLimitPolicyV1,
     "TelemetryEventV1": TelemetryEventV1,
+    "MasteryBriefV1": MasteryBriefV1,
+    "LiveUiToolCallV1": LiveUiToolCallV1,
 }
 
 

@@ -17,9 +17,11 @@ from src.quotas.rate_limiter import check_rate_limit
 from src.quotas.telemetry import emit_telemetry
 from src.storage.repository import StorageBackend, get_storage
 from src.timer.service import (
+    TIMER_LEASE_DURATION_SEC,
     apply_heartbeat,
     apply_override,
     get_or_init_ledger,
+    get_timer_lease,
     set_paused,
 )
 
@@ -70,6 +72,19 @@ def _apply_rl_headers(response: Response, headers: dict[str, str]) -> None:
         response.headers[key] = value
 
 
+def _apply_lease_headers(
+    response: Response,
+    storage: StorageBackend,
+    family_id: str,
+    child_id: str,
+    date_ist: str,
+) -> None:
+    response.headers["X-Timer-Lease-Sec"] = str(TIMER_LEASE_DURATION_SEC)
+    lease_doc = get_timer_lease(storage, family_id, child_id, date_ist=date_ist)
+    if lease_doc and lease_doc.get("lease_until_utc"):
+        response.headers["X-Timer-Lease-Until-UTC"] = str(lease_doc["lease_until_utc"])
+
+
 @router.get("/{child_id}")
 def get_timer(
     child_id: str,
@@ -82,6 +97,7 @@ def get_timer(
     storage = get_storage()
     _verify_child_belongs_to_family(storage, principal.family_id, child_id)
     ledger = get_or_init_ledger(storage, principal.family_id, child_id)
+    _apply_lease_headers(response, storage, principal.family_id, child_id, ledger.date_ist)
     return ledger.model_dump(mode="json")
 
 
@@ -94,9 +110,14 @@ def timer_heartbeat(
     """Apply a monotonic device heartbeat (rate-limited 4/60s per child_id)."""
     rate_key = f"{principal.family_id}:{body.child_id}"
     _apply_rl_headers(response, check_rate_limit("timer_heartbeat", rate_key))
-    set_server_time_header(response)
+    now_utc = set_server_time_header(response)
     storage = get_storage()
     _verify_child_belongs_to_family(storage, principal.family_id, body.child_id)
+    prev_ledger = get_or_init_ledger(
+        storage,
+        principal.family_id,
+        body.child_id,
+    )
     ledger = apply_heartbeat(
         storage,
         principal.family_id,
@@ -104,7 +125,35 @@ def timer_heartbeat(
         boot_id=body.boot_id,
         monotonic_ms=body.monotonic_ms,
         paused=body.paused,
+        now_utc=now_utc,
     )
+    _apply_lease_headers(response, storage, principal.family_id, body.child_id, ledger.date_ist)
+
+    # Closed-loop agentic hook: when session hits LOCKED for the day, enqueue next-day ADK pack synthesis!
+    from src.contracts.models import LockState
+
+    if (
+        prev_ledger.lock_state != LockState.LOCKED
+        and ledger.lock_state == LockState.LOCKED
+        and body.child_id != "default"
+    ):
+        try:
+            from src.profiles.router import get_decrypted_child_profile
+            from src.tasks.dispatcher import dispatch_next_day_pack_job
+
+            child_profile = get_decrypted_child_profile(
+                storage, principal.family_id, body.child_id
+            )
+            if child_profile is not None:
+                dispatch_next_day_pack_job(
+                    child=child_profile,
+                    date_ist=ledger.date_ist,
+                    reason="timer_locked",
+                    storage=storage,
+                )
+        except Exception:
+            pass
+
     return ledger.model_dump(mode="json")
 
 
@@ -116,10 +165,17 @@ def timer_pause(
 ) -> dict[str, Any]:
     """Pause or resume a child's daily timer."""
     _apply_rl_headers(response, check_rate_limit("parent_api", principal.family_id))
-    set_server_time_header(response)
+    now_utc = set_server_time_header(response)
     storage = get_storage()
     _verify_child_belongs_to_family(storage, principal.family_id, body.child_id)
-    ledger = set_paused(storage, principal.family_id, body.child_id, paused=body.paused)
+    ledger = set_paused(
+        storage,
+        principal.family_id,
+        body.child_id,
+        paused=body.paused,
+        now_utc=now_utc,
+    )
+    _apply_lease_headers(response, storage, principal.family_id, body.child_id, ledger.date_ist)
     return ledger.model_dump(mode="json")
 
 
