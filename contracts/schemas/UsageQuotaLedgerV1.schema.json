@@ -1,0 +1,81 @@
+{
+  "$defs": {
+    "PlanTier": {
+      "enum": [
+        "FREE",
+        "STANDARD",
+        "PREMIUM"
+      ],
+      "title": "PlanTier",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Transactional per-family usage and AI spend quota ledger.",
+  "properties": {
+    "family_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Family Id",
+      "type": "string"
+    },
+    "plan_tier": {
+      "$ref": "#/$defs/PlanTier",
+      "default": "FREE"
+    },
+    "period_date_ist": {
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "title": "Period Date Ist",
+      "type": "string"
+    },
+    "live_voice_sec_used": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Live Voice Sec Used",
+      "type": "integer"
+    },
+    "book_uploads_today": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Book Uploads Today",
+      "type": "integer"
+    },
+    "book_pages_processed": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Book Pages Processed",
+      "type": "integer"
+    },
+    "custom_packs_generated_today": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Custom Packs Generated Today",
+      "type": "integer"
+    },
+    "tts_chars_used": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Tts Chars Used",
+      "type": "integer"
+    },
+    "estimated_ai_cost_micros": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Estimated Ai Cost Micros",
+      "type": "integer"
+    },
+    "builder_override_limits": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "title": "Builder Override Limits",
+      "type": "object"
+    }
+  },
+  "required": [
+    "family_id",
+    "period_date_ist"
+  ],
+  "title": "UsageQuotaLedgerV1",
+  "type": "object"
+}

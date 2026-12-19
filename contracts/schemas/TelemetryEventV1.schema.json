@@ -1,0 +1,55 @@
+{
+  "additionalProperties": false,
+  "description": "First-party operational telemetry (strictly zero AD_ID or child PII).",
+  "properties": {
+    "event_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Event Id",
+      "type": "string"
+    },
+    "family_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Family Id",
+      "type": "string"
+    },
+    "child_id": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Child Id"
+    },
+    "event_type": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Event Type",
+      "type": "string"
+    },
+    "timestamp_utc": {
+      "format": "date-time",
+      "title": "Timestamp Utc",
+      "type": "string"
+    },
+    "metadata": {
+      "additionalProperties": true,
+      "title": "Metadata",
+      "type": "object"
+    }
+  },
+  "required": [
+    "event_id",
+    "family_id",
+    "event_type",
+    "timestamp_utc"
+  ],
+  "title": "TelemetryEventV1",
+  "type": "object"
+}

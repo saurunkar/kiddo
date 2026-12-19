@@ -1,0 +1,370 @@
+swagger: "2.0"
+info:
+  title: Mama Educator Customer API Gateway
+  description: >
+    GCP API Gateway (asia-south1) OpenAPI 2.0 specification for customer /v1/**
+    routes authenticated via Google Cloud Identity Platform JWTs.
+    Internal builder admin endpoints and A2A agent endpoints are intentionally
+    omitted from this public gateway surface.
+  version: "1.0.0"
+
+schemes:
+  - https
+produces:
+  - application/json
+consumes:
+  - application/json
+
+# Replace the placeholder URL with the deployed mama-api Cloud Run service URL.
+x-google-backend:
+  address: https://mama-api-PLACEHOLDER.a.run.app
+  jwt_audience: https://mama-api-PLACEHOLDER.a.run.app
+  path_translation: APPEND_PATH_TO_ADDRESS
+  deadline: 30.0
+
+securityDefinitions:
+  identity_platform_jwt:
+    authorizationUrl: ""
+    flow: "implicit"
+    type: "oauth2"
+    x-google-issuer: "https://securetoken.google.com/geminisprints26pnq-4819"
+    x-google-jwks_uri: "https://www.googleapis.com/service_accounts/v1/metadata/x509/securetoken@system.gserviceaccount.com"
+    x-google-audiences: "geminisprints26pnq-4819"
+
+paths:
+  /v1/auth/totp/enroll:
+    post:
+      summary: Enroll RFC 6238 Google Authenticator TOTP for a parent family account
+      operationId: enrollTotp
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "200":
+          description: Enrollment initiated (returns setup URI and hashed backup recovery metadata)
+        "401":
+          description: Unauthorized
+        "429":
+          description: Rate limit exceeded
+
+  /v1/auth/totp/verify:
+    post:
+      summary: Verify 6-digit TOTP code for 2FA or 15-minute Parent Gate elevation
+      operationId: verifyTotp
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "200":
+          description: TOTP verified and session elevated
+        "401":
+          description: Invalid or replayed TOTP code
+        "429":
+          description: Lockout or rate limit exceeded
+
+  /v1/auth/totp/rotate:
+    post:
+      summary: Rotate TOTP enrollment using backup recovery code and fresh auth
+      operationId: rotateTotp
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "200":
+          description: TOTP rotated
+        "401":
+          description: Unauthorized
+
+  /v1/auth/sessions/revoke:
+    post:
+      summary: Revoke active parent device sessions
+      operationId: revokeParentSessions
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "200":
+          description: Sessions revoked
+        "401":
+          description: Unauthorized
+
+  /v1/consent:
+    get:
+      summary: Fetch current DPDP Verifiable Parental Consent receipt
+      operationId: getConsent
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "200":
+          description: Consent receipt
+        "401":
+          description: Unauthorized
+    post:
+      summary: Record DPDP Verifiable Parental Consent receipt
+      operationId: createConsent
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "201":
+          description: Consent recorded
+        "401":
+          description: Unauthorized
+    delete:
+      summary: Revoke DPDP parental consent
+      operationId: revokeConsent
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "200":
+          description: Consent revoked
+        "401":
+          description: Unauthorized
+
+  /v1/parent/settings:
+    get:
+      summary: Retrieve family settings
+      operationId: getParentSettings
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "200":
+          description: FamilySettingsV1 payload
+        "401":
+          description: Unauthorized
+    put:
+      summary: Update family settings (requires elevated Parent Gate)
+      operationId: updateParentSettings
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "200":
+          description: Updated FamilySettingsV1 payload
+        "401":
+          description: Unauthorized
+        "403":
+          description: Parent Gate elevation required
+
+  /v1/parent/children:
+    get:
+      summary: List sibling ChildProfileV1 records for the verified family
+      operationId: listChildren
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "200":
+          description: List of child profiles
+        "401":
+          description: Unauthorized
+    post:
+      summary: Create a child profile under the verified family
+      operationId: createChild
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "201":
+          description: Created ChildProfileV1
+        "401":
+          description: Unauthorized
+
+  /v1/parent/children/{child_id}:
+    parameters:
+      - name: child_id
+        in: path
+        required: true
+        type: string
+    get:
+      summary: Get a single child profile
+      operationId: getChild
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "200":
+          description: ChildProfileV1
+        "404":
+          description: Not found
+    put:
+      summary: Update child profile settings
+      operationId: updateChild
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "200":
+          description: Updated ChildProfileV1
+        "403":
+          description: Parent Gate elevation required
+    delete:
+      summary: Delete a child profile and associated records
+      operationId: deleteChild
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "200":
+          description: Child profile deleted
+        "403":
+          description: Parent Gate elevation required
+
+  /v1/parent/quotas:
+    get:
+      summary: Retrieve current UsageQuotaLedgerV1 for the family
+      operationId: getParentQuotas
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "200":
+          description: Usage quota ledger
+
+  /v1/parent/metrics:
+    get:
+      summary: Retrieve PII-free first-party family progress metrics
+      operationId: getParentMetrics
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "200":
+          description: Family metrics summary
+
+  /v1/parent/audit:
+    get:
+      summary: Retrieve ParentAgent audit verdicts for generated packs
+      operationId: listParentAuditEvents
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "200":
+          description: List of ParentAuditEvent records
+
+  /v1/parent/erasure:
+    post:
+      summary: Trigger cascading DPDP family data erasure
+      operationId: requestFamilyErasure
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "202":
+          description: Erasure initiated
+        "403":
+          description: Parent Gate elevation required
+
+  /v1/packs/daily:
+    get:
+      summary: Fetch daily approved curriculum pack for a child
+      operationId: getDailyPack
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "200":
+          description: DailyPackV1 manifest
+        "429":
+          description: Rate limit exceeded
+
+  /v1/packs/{pack_id}:
+    parameters:
+      - name: pack_id
+        in: path
+        required: true
+        type: string
+    get:
+      summary: Fetch a specific DailyPackV1 by identifier
+      operationId: getPackById
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "200":
+          description: DailyPackV1 manifest
+        "404":
+          description: Not found
+
+  /v1/packs/generate:
+    post:
+      summary: Request custom pack generation (quota-checked)
+      operationId: generateCustomPack
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "202":
+          description: Pack generation queued
+        "429":
+          description: Quota or rate limit exceeded
+
+  /v1/timer/state:
+    get:
+      summary: Read authoritative per-child TimerLedger state
+      operationId: getTimerState
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "200":
+          description: TimerLedger snapshot
+
+  /v1/timer/heartbeat:
+    post:
+      summary: Submit monotonic play-time heartbeat for a child
+      operationId: postTimerHeartbeat
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "200":
+          description: Updated TimerLedger state
+        "429":
+          description: Rate limit exceeded
+
+  /v1/timer/override:
+    post:
+      summary: Apply Parent Gate timer extension override
+      operationId: postTimerOverride
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "200":
+          description: Updated TimerLedger state
+        "403":
+          description: Parent Gate elevation required
+
+  /v1/books/upload-url:
+    post:
+      summary: Mint short-lived signed GCS quarantine upload URL for parent book PDF/photo
+      operationId: createBookUploadUrl
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "200":
+          description: Signed upload URL descriptor
+        "429":
+          description: Upload quota or rate limit exceeded
+
+  /v1/books/jobs/{job_id}:
+    parameters:
+      - name: job_id
+        in: path
+        required: true
+        type: string
+    get:
+      summary: Check book ingestion job status
+      operationId: getBookIngestionJob
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "200":
+          description: BookIngestionJobV1 status
+        "404":
+          description: Not found
+
+  /v1/books/concept-cards:
+    get:
+      summary: List TTL-scoped derived ConceptCardV1 records
+      operationId: listConceptCards
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "200":
+          description: List of concept cards
+
+  /v1/voice/live-token:
+    post:
+      summary: Mint constrained short-lived ephemeral voice token bounded by TimerLedger
+      operationId: mintLiveVoiceToken
+      security:
+        - identity_platform_jwt: []
+      responses:
+        "200":
+          description: Short-lived ephemeral token payload
+        "403":
+          description: Consent or timer lock denied
+        "429":
+          description: Concurrent limit or rate limit exceeded

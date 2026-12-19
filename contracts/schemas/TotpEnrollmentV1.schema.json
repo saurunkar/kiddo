@@ -1,0 +1,84 @@
+{
+  "$defs": {
+    "TotpStatus": {
+      "enum": [
+        "PENDING",
+        "ACTIVE",
+        "REVOKED"
+      ],
+      "title": "TotpStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Server-side KMS-wrapped RFC 6238 Google Authenticator enrollment.",
+  "properties": {
+    "family_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Family Id",
+      "type": "string"
+    },
+    "kms_wrapped_secret": {
+      "maxLength": 2048,
+      "minLength": 1,
+      "title": "Kms Wrapped Secret",
+      "type": "string"
+    },
+    "last_verified_totp_step": {
+      "default": -1,
+      "minimum": -1,
+      "title": "Last Verified Totp Step",
+      "type": "integer"
+    },
+    "hashed_backup_codes": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Hashed Backup Codes",
+      "type": "array"
+    },
+    "failed_attempts": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Failed Attempts",
+      "type": "integer"
+    },
+    "locked_until": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Locked Until"
+    },
+    "enrolled_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Enrolled At"
+    },
+    "status": {
+      "$ref": "#/$defs/TotpStatus",
+      "default": "PENDING"
+    }
+  },
+  "required": [
+    "family_id",
+    "kms_wrapped_secret"
+  ],
+  "title": "TotpEnrollmentV1",
+  "type": "object"
+}

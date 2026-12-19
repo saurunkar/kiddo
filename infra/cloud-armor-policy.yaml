@@ -1,0 +1,110 @@
+# Google Cloud Armor security policy for Mama Educator edge protection.
+# Import with:
+#   gcloud compute security-policies import mama-api-edge-policy \
+#     --source=infra/cloud-armor-policy.yaml --global
+name: mama-api-edge-policy
+description: >
+  Tier-1 perimeter protection: 60 rpm/IP general, 10 rpm/IP on /v1/auth/*,
+  1 MiB request body size cap (direct book uploads use signed GCS URLs),
+  and OWASP CRS preconfigured WAF rules.
+type: CLOUD_ARMOR
+
+adaptiveProtectionConfig:
+  layer7DdosDefenseConfig:
+    enable: true
+    ruleVisibility: STANDARD
+
+advancedOptionsConfig:
+  jsonParsing: STANDARD
+  logLevel: NORMAL
+
+rules:
+  - priority: 1000
+    description: Strict auth rate limit (10 rpm per IP on /v1/auth/*)
+    preview: false
+    match:
+      expr:
+        expression: "request.path.startsWith('/v1/auth/')"
+    action: throttle
+    rateLimitOptions:
+      conformAction: allow
+      exceedAction: deny(429)
+      enforceOnKey: IP
+      rateLimitThreshold:
+        count: 10
+        intervalSec: 60
+
+  - priority: 1100
+    description: Request body size cap (1 MiB API ceiling; PDF uploads go directly to signed GCS URLs)
+    preview: false
+    match:
+      expr:
+        expression: "has(request.headers['content-length']) && request.headers['content-length'].matches('^[0-9]+$') && int(request.headers['content-length']) > 1048576"
+    action: deny(413)
+
+  - priority: 1200
+    description: General API rate limit (60 rpm per IP)
+    preview: false
+    match:
+      versionedExpr: SRC_IPS_V1
+      config:
+        srcIpRanges:
+          - "*"
+    action: throttle
+    rateLimitOptions:
+      conformAction: allow
+      exceedAction: deny(429)
+      enforceOnKey: IP
+      rateLimitThreshold:
+        count: 60
+        intervalSec: 60
+
+  - priority: 2000
+    description: OWASP CRS SQL injection protection
+    preview: false
+    match:
+      expr:
+        expression: "evaluatePreconfiguredExpr('sqli-v33-stable')"
+    action: deny(403)
+
+  - priority: 2010
+    description: OWASP CRS cross-site scripting (XSS) protection
+    preview: false
+    match:
+      expr:
+        expression: "evaluatePreconfiguredExpr('xss-v33-stable')"
+    action: deny(403)
+
+  - priority: 2020
+    description: OWASP CRS local/remote file inclusion protection
+    preview: false
+    match:
+      expr:
+        expression: "evaluatePreconfiguredExpr('lfi-v33-stable') || evaluatePreconfiguredExpr('rfi-v33-stable')"
+    action: deny(403)
+
+  - priority: 2030
+    description: OWASP CRS remote code execution protection
+    preview: false
+    match:
+      expr:
+        expression: "evaluatePreconfiguredExpr('rce-v33-stable')"
+    action: deny(403)
+
+  - priority: 2040
+    description: OWASP CRS protocol attack and scanner detection
+    preview: false
+    match:
+      expr:
+        expression: "evaluatePreconfiguredExpr('protocolattack-v33-stable') || evaluatePreconfiguredExpr('scannerdetection-v33-stable')"
+    action: deny(403)
+
+  - priority: 2147483647
+    description: Default allow rule
+    preview: false
+    match:
+      versionedExpr: SRC_IPS_V1
+      config:
+        srcIpRanges:
+          - "*"
+    action: allow

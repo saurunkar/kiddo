@@ -1,0 +1,79 @@
+{
+  "additionalProperties": false,
+  "description": "Immutable DPDP Verifiable Parental Consent (VPC) record.",
+  "properties": {
+    "consent_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Consent Id",
+      "type": "string"
+    },
+    "family_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Family Id",
+      "type": "string"
+    },
+    "consent_version": {
+      "default": "1.0",
+      "maxLength": 32,
+      "minLength": 1,
+      "title": "Consent Version",
+      "type": "string"
+    },
+    "accepted_at": {
+      "format": "date-time",
+      "title": "Accepted At",
+      "type": "string"
+    },
+    "vpc_method": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Vpc Method",
+      "type": "string"
+    },
+    "allow_real_name": {
+      "default": true,
+      "title": "Allow Real Name",
+      "type": "boolean"
+    },
+    "allow_book_uploads": {
+      "default": false,
+      "title": "Allow Book Uploads",
+      "type": "boolean"
+    },
+    "allow_live_voice": {
+      "default": false,
+      "title": "Allow Live Voice",
+      "type": "boolean"
+    },
+    "grievance_ref": {
+      "default": "grievance@mama.educator.local",
+      "maxLength": 128,
+      "minLength": 3,
+      "title": "Grievance Ref",
+      "type": "string"
+    },
+    "revoked_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Revoked At"
+    }
+  },
+  "required": [
+    "consent_id",
+    "family_id",
+    "accepted_at",
+    "vpc_method"
+  ],
+  "title": "ConsentReceiptV1",
+  "type": "object"
+}

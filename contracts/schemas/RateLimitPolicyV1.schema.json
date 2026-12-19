@@ -1,0 +1,48 @@
+{
+  "additionalProperties": false,
+  "description": "Token-bucket rate limit policy for a route class.",
+  "properties": {
+    "route_key": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Route Key",
+      "type": "string"
+    },
+    "limit": {
+      "minimum": 1,
+      "title": "Limit",
+      "type": "integer"
+    },
+    "window_sec": {
+      "minimum": 1,
+      "title": "Window Sec",
+      "type": "integer"
+    },
+    "lockout_sec": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Lockout Sec",
+      "type": "integer"
+    },
+    "max_concurrent": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Max Concurrent"
+    }
+  },
+  "required": [
+    "route_key",
+    "limit",
+    "window_sec"
+  ],
+  "title": "RateLimitPolicyV1",
+  "type": "object"
+}

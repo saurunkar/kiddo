@@ -1,0 +1,123 @@
+{
+  "$defs": {
+    "LanguageTag": {
+      "enum": [
+        "en-IN",
+        "hi-IN",
+        "mr-IN",
+        "ta-IN",
+        "te-IN",
+        "hinglish",
+        "tinglish",
+        "tanglish",
+        "minglish"
+      ],
+      "title": "LanguageTag",
+      "type": "string"
+    },
+    "ModuleId": {
+      "enum": [
+        "phonics_echo",
+        "number_grab",
+        "sort_classify",
+        "cause_effect",
+        "story_sequence",
+        "pattern_mat",
+        "habits_emotion",
+        "book_scavenger"
+      ],
+      "title": "ModuleId",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Sibling profile under a parent family tenant (zero child login).",
+  "properties": {
+    "child_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Child Id",
+      "type": "string"
+    },
+    "family_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Family Id",
+      "type": "string"
+    },
+    "display_name": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Display Name",
+      "type": "string"
+    },
+    "age_years": {
+      "enum": [
+        4,
+        5,
+        6
+      ],
+      "title": "Age Years",
+      "type": "integer"
+    },
+    "avatar_id": {
+      "default": "avatar_mango",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Avatar Id",
+      "type": "string"
+    },
+    "preferred_languages": {
+      "items": {
+        "$ref": "#/$defs/LanguageTag"
+      },
+      "maxItems": 5,
+      "minItems": 1,
+      "title": "Preferred Languages",
+      "type": "array"
+    },
+    "cap_minutes": {
+      "default": 15,
+      "maximum": 30,
+      "minimum": 1,
+      "title": "Cap Minutes",
+      "type": "integer"
+    },
+    "enabled_modules": {
+      "items": {
+        "$ref": "#/$defs/ModuleId"
+      },
+      "minItems": 1,
+      "title": "Enabled Modules",
+      "type": "array"
+    },
+    "curriculum_day_index": {
+      "default": 1,
+      "maximum": 365,
+      "minimum": 1,
+      "title": "Curriculum Day Index",
+      "type": "integer"
+    },
+    "created_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Created At"
+    }
+  },
+  "required": [
+    "child_id",
+    "family_id",
+    "display_name",
+    "age_years"
+  ],
+  "title": "ChildProfileV1",
+  "type": "object"
+}

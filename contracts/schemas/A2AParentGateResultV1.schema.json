@@ -1,0 +1,96 @@
+{
+  "$defs": {
+    "ParentAuditEvent": {
+      "additionalProperties": false,
+      "description": "Parent Agent A2A gate verdict record for a generated artifact (zero PII).",
+      "properties": {
+        "artifact_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Artifact Id",
+          "type": "string"
+        },
+        "verdict": {
+          "$ref": "#/$defs/Verdict"
+        },
+        "reasons": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        },
+        "confidence": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "reviewed_by_parent_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reviewed By Parent At"
+        }
+      },
+      "required": [
+        "artifact_id",
+        "verdict",
+        "confidence"
+      ],
+      "title": "ParentAuditEvent",
+      "type": "object"
+    },
+    "Verdict": {
+      "enum": [
+        "APPROVED",
+        "QUARANTINED",
+        "REJECTED"
+      ],
+      "title": "Verdict",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Per-scene and pack-level A2A Parent Agent verdict envelope.",
+  "properties": {
+    "task_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Task Id",
+      "type": "string"
+    },
+    "pack_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Pack Id",
+      "type": "string"
+    },
+    "pack_verdict": {
+      "$ref": "#/$defs/ParentAuditEvent"
+    },
+    "scene_verdicts": {
+      "items": {
+        "$ref": "#/$defs/ParentAuditEvent"
+      },
+      "minItems": 1,
+      "title": "Scene Verdicts",
+      "type": "array"
+    }
+  },
+  "required": [
+    "task_id",
+    "pack_id",
+    "pack_verdict",
+    "scene_verdicts"
+  ],
+  "title": "A2AParentGateResultV1",
+  "type": "object"
+}

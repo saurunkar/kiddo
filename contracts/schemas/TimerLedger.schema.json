@@ -1,0 +1,82 @@
+{
+  "$defs": {
+    "LockState": {
+      "enum": [
+        "ACTIVE",
+        "SOFT_WRAP",
+        "LOCKED"
+      ],
+      "title": "LockState",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Authoritative daily timer state persisted in Firestore (asia-south1).",
+  "properties": {
+    "family_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Family Id",
+      "type": "string"
+    },
+    "child_id": {
+      "default": "default",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Child Id",
+      "type": "string"
+    },
+    "date_ist": {
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "title": "Date Ist",
+      "type": "string"
+    },
+    "cap_minutes": {
+      "default": 15,
+      "maximum": 30,
+      "minimum": 1,
+      "title": "Cap Minutes",
+      "type": "integer"
+    },
+    "consumed_sec": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Consumed Sec",
+      "type": "integer"
+    },
+    "last_monotonic_ms": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Last Monotonic Ms",
+      "type": "integer"
+    },
+    "boot_id": {
+      "default": "boot-0",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Boot Id",
+      "type": "string"
+    },
+    "paused": {
+      "default": false,
+      "title": "Paused",
+      "type": "boolean"
+    },
+    "lock_state": {
+      "$ref": "#/$defs/LockState",
+      "default": "ACTIVE"
+    },
+    "override_count": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Override Count",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "family_id",
+    "date_ist"
+  ],
+  "title": "TimerLedger",
+  "type": "object"
+}

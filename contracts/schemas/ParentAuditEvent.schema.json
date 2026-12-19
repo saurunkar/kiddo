@@ -1,0 +1,59 @@
+{
+  "$defs": {
+    "Verdict": {
+      "enum": [
+        "APPROVED",
+        "QUARANTINED",
+        "REJECTED"
+      ],
+      "title": "Verdict",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Parent Agent A2A gate verdict record for a generated artifact (zero PII).",
+  "properties": {
+    "artifact_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Artifact Id",
+      "type": "string"
+    },
+    "verdict": {
+      "$ref": "#/$defs/Verdict"
+    },
+    "reasons": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Reasons",
+      "type": "array"
+    },
+    "confidence": {
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Confidence",
+      "type": "number"
+    },
+    "reviewed_by_parent_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reviewed By Parent At"
+    }
+  },
+  "required": [
+    "artifact_id",
+    "verdict",
+    "confidence"
+  ],
+  "title": "ParentAuditEvent",
+  "type": "object"
+}

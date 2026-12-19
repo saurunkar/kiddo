@@ -1,0 +1,45 @@
+# Reference repos (never commit)
+WORK_Repos/
+
+# Python
+__pycache__/
+.venv/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Node / Build / Android / IDE
+node_modules/
+.next/
+dist/
+build/
+.gradle/
+local.properties
+.idea/
+*.iml
+
+# Secrets, keys, certificates, and credentials (STRICT)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.jks
+*.keystore
+*.json.key
+*service-account*.json
+*credentials*.json
+client_secret*.json
+google-services.json
+.secrets*
+
+# Terraform / IaC state
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example

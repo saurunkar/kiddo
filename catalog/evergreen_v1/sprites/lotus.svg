@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img">
+  <title>Pink Lotus</title>
+  <g id="layer-bg">
+    <circle cx="128" cy="128" r="112" fill="#FCE4EC"/>
+  </g>
+  <g id="layer-base">
+    <path d="M128 58 C154 96, 158 144, 128 176 C98 144, 102 96, 128 58 Z" fill="#EC407A" stroke="#AD1457" stroke-width="4"/><path d="M84 92 C112 108, 124 142, 128 176 C92 168, 72 136, 84 92 Z" fill="#F48FB1"/><path d="M172 92 C144 108, 132 142, 128 176 C164 168, 184 136, 172 92 Z" fill="#F48FB1"/>
+  </g>
+  <g id="layer-detail">
+    <path d="M56 178 Q128 212 200 178 Q166 164 128 172 Q90 164 56 178 Z" fill="#43A047"/><circle cx="128" cy="164" r="10" fill="#FFD54F"/>
+  </g>
+  <g id="layer-highlight">
+    <path d="M128 74 C140 100, 140 126, 128 148" fill="none" stroke="#FCE4EC" stroke-width="5" stroke-linecap="round" opacity="0.7"/>
+  </g>
+</svg>

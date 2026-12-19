@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img">
+  <title>Auto Rickshaw</title>
+  <g id="layer-bg">
+    <circle cx="128" cy="128" r="112" fill="#F1F8E9"/>
+  </g>
+  <g id="layer-base">
+    <path d="M48 164 L54 110 C58 84, 78 72, 108 72 L166 72 C192 72, 206 94, 210 128 L210 164 Z" fill="#2E7D32" stroke="#1B5E20" stroke-width="5"/><rect x="48" y="132" width="162" height="36" rx="12" fill="#FBC02D"/>
+  </g>
+  <g id="layer-detail">
+    <rect x="74" y="88" width="54" height="36" rx="6" fill="#E0F7FA"/><rect x="138" y="88" width="44" height="36" rx="6" fill="#E0F7FA"/><circle cx="88" cy="176" r="22" fill="#37474F"/><circle cx="176" cy="176" r="22" fill="#37474F"/>
+  </g>
+  <g id="layer-highlight">
+    <circle cx="88" cy="176" r="9" fill="#CFD8DC"/><circle cx="176" cy="176" r="9" fill="#CFD8DC"/><circle cx="204" cy="148" r="7" fill="#FFF9C4"/>
+  </g>
+</svg>

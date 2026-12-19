@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img">
+  <title>Play Ball</title>
+  <g id="layer-bg">
+    <circle cx="128" cy="128" r="112" fill="#E3F2FD"/>
+  </g>
+  <g id="layer-base">
+    <circle cx="128" cy="128" r="78" fill="#EF5350" stroke="#8E2424" stroke-width="5"/>
+  </g>
+  <g id="layer-detail">
+    <path d="M52 118 Q128 84 204 118" fill="none" stroke="#FFCA28" stroke-width="18"/><path d="M54 148 Q128 182 202 148" fill="none" stroke="#29B6F6" stroke-width="16"/>
+  </g>
+  <g id="layer-highlight">
+    <ellipse cx="98" cy="90" rx="22" ry="12" transform="rotate(-25 98 90)" fill="#FFFFFF" opacity="0.55"/>
+  </g>
+</svg>

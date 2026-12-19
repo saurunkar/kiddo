@@ -1,0 +1,809 @@
+{
+  "$defs": {
+    "AnimationCue": {
+      "additionalProperties": false,
+      "properties": {
+        "rig_asset_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Rig Asset Id",
+          "type": "string"
+        },
+        "state": {
+          "default": "idle",
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "State",
+          "type": "string"
+        },
+        "lip_sync": {
+          "default": false,
+          "title": "Lip Sync",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "rig_asset_id"
+      ],
+      "title": "AnimationCue",
+      "type": "object"
+    },
+    "AssetKind": {
+      "enum": [
+        "sprite_image",
+        "layered_svg",
+        "lottie_anim",
+        "micro_video",
+        "tts_audio",
+        "music_track",
+        "sfx"
+      ],
+      "title": "AssetKind",
+      "type": "string"
+    },
+    "AssetRef": {
+      "additionalProperties": false,
+      "description": "Content-addressed multimodal asset descriptor (no raw gs:// paths).",
+      "properties": {
+        "asset_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "asset_kind": {
+          "$ref": "#/$defs/AssetKind"
+        },
+        "sha256": {
+          "pattern": "^[a-fA-F0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "mime_type": {
+          "maxLength": 100,
+          "minLength": 3,
+          "title": "Mime Type",
+          "type": "string"
+        },
+        "byte_size": {
+          "minimum": 0,
+          "title": "Byte Size",
+          "type": "integer"
+        },
+        "duration_ms": {
+          "anyOf": [
+            {
+              "maximum": 300000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration Ms"
+        },
+        "resolution": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resolution"
+        },
+        "loudness_lufs": {
+          "anyOf": [
+            {
+              "maximum": 0.0,
+              "minimum": -60.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Loudness Lufs"
+        },
+        "local_bundle_path": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Local Bundle Path"
+        },
+        "signed_url_key": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Signed Url Key"
+        }
+      },
+      "required": [
+        "asset_id",
+        "asset_kind",
+        "sha256",
+        "mime_type",
+        "byte_size"
+      ],
+      "title": "AssetRef",
+      "type": "object"
+    },
+    "DragDropSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "drag_drop",
+          "default": "drag_drop",
+          "title": "Kind",
+          "type": "string"
+        },
+        "draggable_ids": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Draggable Ids",
+          "type": "array"
+        },
+        "drop_zone_map": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "minProperties": 1,
+          "title": "Drop Zone Map",
+          "type": "object"
+        },
+        "gentle_retry_cue": {
+          "default": "Almost there! Let's try sliding it slowly.",
+          "maxLength": 200,
+          "title": "Gentle Retry Cue",
+          "type": "string"
+        }
+      },
+      "required": [
+        "draggable_ids",
+        "drop_zone_map"
+      ],
+      "title": "DragDropSpec",
+      "type": "object"
+    },
+    "InteractionType": {
+      "enum": [
+        "tap",
+        "drag_drop",
+        "sort",
+        "trace",
+        "voice_turn"
+      ],
+      "title": "InteractionType",
+      "type": "string"
+    },
+    "LanguageTag": {
+      "enum": [
+        "en-IN",
+        "hi-IN",
+        "mr-IN",
+        "ta-IN",
+        "te-IN",
+        "hinglish",
+        "tinglish",
+        "tanglish",
+        "minglish"
+      ],
+      "title": "LanguageTag",
+      "type": "string"
+    },
+    "ModuleId": {
+      "enum": [
+        "phonics_echo",
+        "number_grab",
+        "sort_classify",
+        "cause_effect",
+        "story_sequence",
+        "pattern_mat",
+        "habits_emotion",
+        "book_scavenger"
+      ],
+      "title": "ModuleId",
+      "type": "string"
+    },
+    "MusicCue": {
+      "additionalProperties": false,
+      "properties": {
+        "track_asset_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Track Asset Id",
+          "type": "string"
+        },
+        "loop": {
+          "default": true,
+          "title": "Loop",
+          "type": "boolean"
+        },
+        "duck_during_voice_db": {
+          "default": -12.0,
+          "maximum": 0.0,
+          "minimum": -30.0,
+          "title": "Duck During Voice Db",
+          "type": "number"
+        },
+        "loudness_lufs": {
+          "default": -16.0,
+          "maximum": -14.0,
+          "minimum": -40.0,
+          "title": "Loudness Lufs",
+          "type": "number"
+        }
+      },
+      "required": [
+        "track_asset_id"
+      ],
+      "title": "MusicCue",
+      "type": "object"
+    },
+    "PackScene": {
+      "additionalProperties": false,
+      "description": "Single micro-activity scene inside a daily pack.",
+      "properties": {
+        "scene_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Scene Id",
+          "type": "string"
+        },
+        "module": {
+          "$ref": "#/$defs/ModuleId"
+        },
+        "interaction": {
+          "$ref": "#/$defs/InteractionType"
+        },
+        "mama_prompt": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Mama Prompt",
+          "type": "string"
+        },
+        "mama_prompt_template": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mama Prompt Template"
+        },
+        "localized_prompts": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Localized Prompts",
+          "type": "object"
+        },
+        "assets": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Assets",
+          "type": "array"
+        },
+        "media_assets": {
+          "items": {
+            "$ref": "#/$defs/AssetRef"
+          },
+          "title": "Media Assets",
+          "type": "array"
+        },
+        "concept_card_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Concept Card Ids",
+          "type": "array"
+        },
+        "max_sec": {
+          "maximum": 180,
+          "minimum": 1,
+          "title": "Max Sec",
+          "type": "integer"
+        },
+        "wrap_safe": {
+          "default": true,
+          "title": "Wrap Safe",
+          "type": "boolean"
+        },
+        "interaction_spec": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "drag_drop": "#/$defs/DragDropSpec",
+                  "sort": "#/$defs/SortSpec",
+                  "tap": "#/$defs/TapSpec",
+                  "trace": "#/$defs/TraceSpec",
+                  "voice_turn": "#/$defs/VoiceTurnSpec"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/TapSpec"
+                },
+                {
+                  "$ref": "#/$defs/DragDropSpec"
+                },
+                {
+                  "$ref": "#/$defs/SortSpec"
+                },
+                {
+                  "$ref": "#/$defs/TraceSpec"
+                },
+                {
+                  "$ref": "#/$defs/VoiceTurnSpec"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Interaction Spec"
+        },
+        "animation_cue": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AnimationCue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "music_cue": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MusicCue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "video_cue": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VideoCue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "scene_id",
+        "module",
+        "interaction",
+        "mama_prompt",
+        "max_sec"
+      ],
+      "title": "PackScene",
+      "type": "object"
+    },
+    "ParentAuditEvent": {
+      "additionalProperties": false,
+      "description": "Parent Agent A2A gate verdict record for a generated artifact (zero PII).",
+      "properties": {
+        "artifact_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Artifact Id",
+          "type": "string"
+        },
+        "verdict": {
+          "$ref": "#/$defs/Verdict"
+        },
+        "reasons": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        },
+        "confidence": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "reviewed_by_parent_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reviewed By Parent At"
+        }
+      },
+      "required": [
+        "artifact_id",
+        "verdict",
+        "confidence"
+      ],
+      "title": "ParentAuditEvent",
+      "type": "object"
+    },
+    "SortSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "sort",
+          "default": "sort",
+          "title": "Kind",
+          "type": "string"
+        },
+        "buckets": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 2,
+          "title": "Buckets",
+          "type": "array"
+        },
+        "item_bucket_map": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "minProperties": 1,
+          "title": "Item Bucket Map",
+          "type": "object"
+        },
+        "gentle_retry_cue": {
+          "default": "Let's look closely at the shape and color together.",
+          "maxLength": 200,
+          "title": "Gentle Retry Cue",
+          "type": "string"
+        }
+      },
+      "required": [
+        "buckets",
+        "item_bucket_map"
+      ],
+      "title": "SortSpec",
+      "type": "object"
+    },
+    "SourceTier": {
+      "enum": [
+        "evergreen",
+        "personalized"
+      ],
+      "title": "SourceTier",
+      "type": "string"
+    },
+    "TapSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "tap",
+          "default": "tap",
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_ids": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Target Ids",
+          "type": "array"
+        },
+        "correct_target_ids": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Correct Target Ids",
+          "type": "array"
+        },
+        "gentle_retry_cue": {
+          "default": "Try tapping gently one more time!",
+          "maxLength": 200,
+          "title": "Gentle Retry Cue",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_ids",
+        "correct_target_ids"
+      ],
+      "title": "TapSpec",
+      "type": "object"
+    },
+    "TraceSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "trace",
+          "default": "trace",
+          "title": "Kind",
+          "type": "string"
+        },
+        "glyph": {
+          "maxLength": 16,
+          "minLength": 1,
+          "title": "Glyph",
+          "type": "string"
+        },
+        "stroke_path_svg": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Stroke Path Svg",
+          "type": "string"
+        },
+        "tolerance_px": {
+          "default": 28,
+          "maximum": 80,
+          "minimum": 8,
+          "title": "Tolerance Px",
+          "type": "integer"
+        },
+        "gentle_retry_cue": {
+          "default": "Follow the glowing dot with your finger!",
+          "maxLength": 200,
+          "title": "Gentle Retry Cue",
+          "type": "string"
+        }
+      },
+      "required": [
+        "glyph",
+        "stroke_path_svg"
+      ],
+      "title": "TraceSpec",
+      "type": "object"
+    },
+    "Verdict": {
+      "enum": [
+        "APPROVED",
+        "QUARANTINED",
+        "REJECTED"
+      ],
+      "title": "Verdict",
+      "type": "string"
+    },
+    "VideoCue": {
+      "additionalProperties": false,
+      "description": "Bounded, action-triggered micro-video cue (autoplay strictly forbidden).",
+      "properties": {
+        "video_asset_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Video Asset Id",
+          "type": "string"
+        },
+        "duration_sec": {
+          "maximum": 15,
+          "minimum": 3,
+          "title": "Duration Sec",
+          "type": "integer"
+        },
+        "autoplay": {
+          "const": false,
+          "default": false,
+          "title": "Autoplay",
+          "type": "boolean"
+        },
+        "trigger_action": {
+          "default": "tap_to_watch",
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Trigger Action",
+          "type": "string"
+        },
+        "captions_text": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Captions Text"
+        }
+      },
+      "required": [
+        "video_asset_id",
+        "duration_sec"
+      ],
+      "title": "VideoCue",
+      "type": "object"
+    },
+    "VoiceTurnSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "voice_turn",
+          "default": "voice_turn",
+          "title": "Kind",
+          "type": "string"
+        },
+        "prompt_key": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Prompt Key",
+          "type": "string"
+        },
+        "expected_cues": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Expected Cues",
+          "type": "array"
+        },
+        "language_register": {
+          "$ref": "#/$defs/LanguageTag",
+          "default": "en-IN"
+        },
+        "max_turns": {
+          "default": 3,
+          "maximum": 8,
+          "minimum": 1,
+          "title": "Max Turns",
+          "type": "integer"
+        },
+        "offline_touch_choices": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Offline Touch Choices",
+          "type": "array"
+        }
+      },
+      "required": [
+        "prompt_key"
+      ],
+      "title": "VoiceTurnSpec",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Version 1 daily curriculum pack for Mama (ages 4-6).",
+  "properties": {
+    "pack_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Pack Id",
+      "type": "string"
+    },
+    "date_ist": {
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "title": "Date Ist",
+      "type": "string"
+    },
+    "day_index": {
+      "anyOf": [
+        {
+          "maximum": 365,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Day Index"
+    },
+    "age_years": {
+      "anyOf": [
+        {
+          "enum": [
+            4,
+            5,
+            6
+          ],
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Age Years"
+    },
+    "source_tier": {
+      "$ref": "#/$defs/SourceTier",
+      "default": "evergreen"
+    },
+    "theme_id": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Theme Id"
+    },
+    "cap_minutes": {
+      "default": 15,
+      "maximum": 30,
+      "minimum": 1,
+      "title": "Cap Minutes",
+      "type": "integer"
+    },
+    "modules_used": {
+      "items": {
+        "$ref": "#/$defs/ModuleId"
+      },
+      "minItems": 1,
+      "title": "Modules Used",
+      "type": "array"
+    },
+    "scenes": {
+      "items": {
+        "$ref": "#/$defs/PackScene"
+      },
+      "minItems": 1,
+      "title": "Scenes",
+      "type": "array"
+    },
+    "scene_verdicts": {
+      "items": {
+        "$ref": "#/$defs/ParentAuditEvent"
+      },
+      "title": "Scene Verdicts",
+      "type": "array"
+    },
+    "parent_agent_verdict": {
+      "$ref": "#/$defs/Verdict"
+    }
+  },
+  "required": [
+    "pack_id",
+    "date_ist",
+    "modules_used",
+    "scenes",
+    "parent_agent_verdict"
+  ],
+  "title": "DailyPackV1",
+  "type": "object"
+}

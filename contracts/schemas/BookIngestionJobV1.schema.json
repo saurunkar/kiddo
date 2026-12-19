@@ -1,0 +1,99 @@
+{
+  "$defs": {
+    "IngestionStatus": {
+      "enum": [
+        "PENDING",
+        "EXIF_STRIPPED",
+        "EXTRACTED",
+        "FAILED",
+        "DELETED"
+      ],
+      "title": "IngestionStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Tracked parent book PDF/photo ingestion job (EXIF stripped, 24h raw TTL).",
+  "properties": {
+    "job_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Job Id",
+      "type": "string"
+    },
+    "family_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Family Id",
+      "type": "string"
+    },
+    "mime_type": {
+      "maxLength": 100,
+      "minLength": 3,
+      "title": "Mime Type",
+      "type": "string"
+    },
+    "byte_size": {
+      "maximum": 15728640,
+      "minimum": 1,
+      "title": "Byte Size",
+      "type": "integer"
+    },
+    "page_count": {
+      "default": 1,
+      "maximum": 30,
+      "minimum": 1,
+      "title": "Page Count",
+      "type": "integer"
+    },
+    "exif_stripped": {
+      "default": false,
+      "title": "Exif Stripped",
+      "type": "boolean"
+    },
+    "quarantine_object_key": {
+      "anyOf": [
+        {
+          "maxLength": 256,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Quarantine Object Key"
+    },
+    "status": {
+      "$ref": "#/$defs/IngestionStatus",
+      "default": "PENDING"
+    },
+    "concept_card_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Concept Card Ids",
+      "type": "array"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "raw_expires_at": {
+      "format": "date-time",
+      "title": "Raw Expires At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "job_id",
+    "family_id",
+    "mime_type",
+    "byte_size",
+    "created_at",
+    "raw_expires_at"
+  ],
+  "title": "BookIngestionJobV1",
+  "type": "object"
+}

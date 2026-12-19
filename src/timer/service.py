@@ -1,0 +1,216 @@
+"""Transactional, reboot-safe per-child daily TimerLedger service."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from src.contracts.models import LockState, TimerLedger
+from src.quotas.quota_service import current_date_ist
+from src.storage.repository import StorageBackend
+
+SOFT_WRAP_WINDOW_SEC = 120
+
+
+def ledger_doc_key(family_id: str, child_id: str, date_ist: str) -> str:
+    return f"{family_id}:{child_id}:{date_ist}"
+
+
+def compute_lock_state(consumed_sec: int, cap_minutes: int) -> LockState:
+    """Compute ACTIVE / SOFT_WRAP / LOCKED state from consumed seconds and daily cap."""
+    cap_sec = cap_minutes * 60
+    if consumed_sec >= cap_sec:
+        return LockState.LOCKED
+    if consumed_sec >= max(0, cap_sec - SOFT_WRAP_WINDOW_SEC):
+        return LockState.SOFT_WRAP
+    return LockState.ACTIVE
+
+
+def _default_cap_minutes(storage: StorageBackend, family_id: str, child_id: str) -> int:
+    child_doc = storage.get_child(child_id)
+    if child_doc and child_doc.get("family_id") == family_id:
+        cap = int(child_doc.get("cap_minutes", 15))
+        return max(1, min(30, cap))
+    family_doc = storage.get_family(family_id)
+    if family_doc:
+        cap = int(family_doc.get("default_cap_minutes", 15))
+        return max(1, min(30, cap))
+    return 15
+
+
+def get_or_init_ledger(
+    storage: StorageBackend,
+    family_id: str,
+    child_id: str,
+    *,
+    date_ist: str | None = None,
+) -> TimerLedger:
+    """Return today's TimerLedger, initializing it from child/family cap if absent."""
+    day = date_ist or current_date_ist()
+    key = ledger_doc_key(family_id, child_id, day)
+    default_cap = _default_cap_minutes(storage, family_id, child_id)
+
+    def _updater(current: dict[str, Any] | None) -> tuple[dict[str, Any], TimerLedger]:
+        if current is None:
+            ledger = TimerLedger(
+                family_id=family_id,
+                child_id=child_id,
+                date_ist=day,
+                cap_minutes=default_cap,
+                consumed_sec=0,
+                last_monotonic_ms=0,
+                boot_id="boot-0",
+                paused=False,
+                lock_state=LockState.ACTIVE,
+                override_count=0,
+            )
+            return ledger.model_dump(mode="json"), ledger
+        ledger = TimerLedger.model_validate(current)
+        return ledger.model_dump(mode="json"), ledger
+
+    return storage.update_in_transaction("timer_ledgers", key, _updater)
+
+
+def apply_heartbeat(
+    storage: StorageBackend,
+    family_id: str,
+    child_id: str,
+    *,
+    boot_id: str,
+    monotonic_ms: int,
+    paused: bool | None = None,
+    date_ist: str | None = None,
+) -> TimerLedger:
+    """Apply a monotonic device heartbeat with rollback clamping and reboot safety."""
+    if monotonic_ms < 0:
+        raise ValueError("monotonic_ms must be non-negative")
+    day = date_ist or current_date_ist()
+    key = ledger_doc_key(family_id, child_id, day)
+    default_cap = _default_cap_minutes(storage, family_id, child_id)
+
+    def _updater(current: dict[str, Any] | None) -> tuple[dict[str, Any], TimerLedger]:
+        if current is None:
+            initial_paused = bool(paused) if paused is not None else False
+            ledger = TimerLedger(
+                family_id=family_id,
+                child_id=child_id,
+                date_ist=day,
+                cap_minutes=default_cap,
+                consumed_sec=0,
+                last_monotonic_ms=monotonic_ms,
+                boot_id=boot_id,
+                paused=initial_paused,
+                lock_state=compute_lock_state(0, default_cap),
+                override_count=0,
+            )
+            return ledger.model_dump(mode="json"), ledger
+
+        ledger = TimerLedger.model_validate(current)
+        was_paused = ledger.paused
+        eff_paused = was_paused if paused is None else paused
+        consumed = ledger.consumed_sec
+        last_mono = ledger.last_monotonic_ms
+        cur_boot = ledger.boot_id
+
+        if cur_boot != boot_id:
+            # Legitimate reboot: preserve consumed_sec and rebase monotonic baseline.
+            cur_boot = boot_id
+            last_mono = monotonic_ms
+        elif monotonic_ms < last_mono:
+            # Rollback attempt on the same boot_id: ignore completely (keep watermark).
+            pass
+        else:
+            delta_ms = monotonic_ms - last_mono
+            if eff_paused or was_paused:
+                # Paused intervals never accumulate active time.
+                last_mono = monotonic_ms
+            else:
+                delta_sec = delta_ms // 1000
+                if delta_sec > 0:
+                    cap_sec = ledger.cap_minutes * 60
+                    consumed = min(consumed + delta_sec, cap_sec)
+                    last_mono += delta_sec * 1000
+
+        updated = ledger.model_copy(
+            update={
+                "boot_id": cur_boot,
+                "last_monotonic_ms": last_mono,
+                "consumed_sec": consumed,
+                "paused": eff_paused,
+                "lock_state": compute_lock_state(consumed, ledger.cap_minutes),
+            }
+        )
+        return updated.model_dump(mode="json"), updated
+
+    return storage.update_in_transaction("timer_ledgers", key, _updater)
+
+
+def set_paused(
+    storage: StorageBackend,
+    family_id: str,
+    child_id: str,
+    *,
+    paused: bool,
+    date_ist: str | None = None,
+) -> TimerLedger:
+    """Pause or resume a child's daily timer ledger."""
+    day = date_ist or current_date_ist()
+    key = ledger_doc_key(family_id, child_id, day)
+    default_cap = _default_cap_minutes(storage, family_id, child_id)
+
+    def _updater(current: dict[str, Any] | None) -> tuple[dict[str, Any], TimerLedger]:
+        if current is None:
+            ledger = TimerLedger(
+                family_id=family_id,
+                child_id=child_id,
+                date_ist=day,
+                cap_minutes=default_cap,
+                paused=paused,
+                lock_state=compute_lock_state(0, default_cap),
+            )
+        else:
+            ledger = TimerLedger.model_validate(current).model_copy(
+                update={"paused": paused}
+            )
+        return ledger.model_dump(mode="json"), ledger
+
+    return storage.update_in_transaction("timer_ledgers", key, _updater)
+
+
+def apply_override(
+    storage: StorageBackend,
+    family_id: str,
+    child_id: str,
+    *,
+    cap_minutes: int,
+    date_ist: str | None = None,
+) -> TimerLedger:
+    """Parent-only same-day cap adjustment (1..30m), incrementing override_count."""
+    if not (1 <= cap_minutes <= 30):
+        raise ValueError("cap_minutes must be between 1 and 30")
+    day = date_ist or current_date_ist()
+    key = ledger_doc_key(family_id, child_id, day)
+
+    def _updater(current: dict[str, Any] | None) -> tuple[dict[str, Any], TimerLedger]:
+        if current is None:
+            consumed = 0
+            ledger = TimerLedger(
+                family_id=family_id,
+                child_id=child_id,
+                date_ist=day,
+                cap_minutes=cap_minutes,
+                consumed_sec=consumed,
+                lock_state=compute_lock_state(consumed, cap_minutes),
+                override_count=1,
+            )
+        else:
+            existing = TimerLedger.model_validate(current)
+            ledger = existing.model_copy(
+                update={
+                    "cap_minutes": cap_minutes,
+                    "override_count": existing.override_count + 1,
+                    "lock_state": compute_lock_state(existing.consumed_sec, cap_minutes),
+                }
+            )
+        return ledger.model_dump(mode="json"), ledger
+
+    return storage.update_in_transaction("timer_ledgers", key, _updater)

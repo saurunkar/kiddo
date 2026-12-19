@@ -1,0 +1,77 @@
+{
+  "$defs": {
+    "AccountStatus": {
+      "enum": [
+        "ACTIVE",
+        "SUSPENDED"
+      ],
+      "title": "AccountStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Tracked parent authentication session with 15m TOTP Parent Gate window.",
+  "properties": {
+    "family_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Family Id",
+      "type": "string"
+    },
+    "session_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Session Id",
+      "type": "string"
+    },
+    "device_label": {
+      "default": "android-device",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Device Label",
+      "type": "string"
+    },
+    "account_status": {
+      "$ref": "#/$defs/AccountStatus",
+      "default": "ACTIVE"
+    },
+    "tokens_valid_after": {
+      "format": "date-time",
+      "title": "Tokens Valid After",
+      "type": "string"
+    },
+    "totp_elevated_until": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Totp Elevated Until"
+    },
+    "revoked_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Revoked At"
+    }
+  },
+  "required": [
+    "family_id",
+    "session_id",
+    "tokens_valid_after"
+  ],
+  "title": "ParentAuthSessionV1",
+  "type": "object"
+}

@@ -1,0 +1,122 @@
+{
+  "$defs": {
+    "AssetKind": {
+      "enum": [
+        "sprite_image",
+        "layered_svg",
+        "lottie_anim",
+        "micro_video",
+        "tts_audio",
+        "music_track",
+        "sfx"
+      ],
+      "title": "AssetKind",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Content-addressed multimodal asset descriptor (no raw gs:// paths).",
+  "properties": {
+    "asset_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Asset Id",
+      "type": "string"
+    },
+    "asset_kind": {
+      "$ref": "#/$defs/AssetKind"
+    },
+    "sha256": {
+      "pattern": "^[a-fA-F0-9]{64}$",
+      "title": "Sha256",
+      "type": "string"
+    },
+    "mime_type": {
+      "maxLength": 100,
+      "minLength": 3,
+      "title": "Mime Type",
+      "type": "string"
+    },
+    "byte_size": {
+      "minimum": 0,
+      "title": "Byte Size",
+      "type": "integer"
+    },
+    "duration_ms": {
+      "anyOf": [
+        {
+          "maximum": 300000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Duration Ms"
+    },
+    "resolution": {
+      "anyOf": [
+        {
+          "maxLength": 32,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Resolution"
+    },
+    "loudness_lufs": {
+      "anyOf": [
+        {
+          "maximum": 0.0,
+          "minimum": -60.0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Loudness Lufs"
+    },
+    "local_bundle_path": {
+      "anyOf": [
+        {
+          "maxLength": 256,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Local Bundle Path"
+    },
+    "signed_url_key": {
+      "anyOf": [
+        {
+          "maxLength": 256,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Signed Url Key"
+    }
+  },
+  "required": [
+    "asset_id",
+    "asset_kind",
+    "sha256",
+    "mime_type",
+    "byte_size"
+  ],
+  "title": "AssetRef",
+  "type": "object"
+}

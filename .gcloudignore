@@ -1,0 +1,42 @@
+# VCS and local reference repos
+.git/
+WORK_Repos/
+
+# Local Python / Node / Android / test artifacts
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+node_modules/
+.next/
+dist/
+build/
+.gradle/
+local.properties
+
+# Terraform / IaC state
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+
+# Secrets, keys, certificates, and credentials (STRICT)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.jks
+*.keystore
+*.json.key
+*service-account*.json
+*credentials*.json
+client_secret*.json
+google-services.json
+.secrets*

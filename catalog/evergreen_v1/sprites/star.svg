@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img">
+  <title>Glowing Star</title>
+  <g id="layer-bg">
+    <circle cx="128" cy="128" r="112" fill="#263238"/>
+  </g>
+  <g id="layer-base">
+    <polygon points="128,44 152,98 210,104 166,144 178,202 128,172 78,202 90,144 46,104 104,98" fill="#FFD54F" stroke="#F57F17" stroke-width="5" stroke-linejoin="round"/>
+  </g>
+  <g id="layer-detail">
+    <circle cx="110" cy="126" r="6" fill="#5D4037"/><circle cx="146" cy="126" r="6" fill="#5D4037"/><path d="M112 146 Q128 160 144 146" fill="none" stroke="#5D4037" stroke-width="5" stroke-linecap="round"/>
+  </g>
+  <g id="layer-highlight">
+    <polygon points="128,60 142,96 174,100 148,120 128,110" fill="#FFF9C4" opacity="0.65"/>
+  </g>
+</svg>

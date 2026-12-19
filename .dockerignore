@@ -1,0 +1,45 @@
+# VCS, CI, hooks, and local reference repos
+.git/
+.github/
+.githooks/
+WORK_Repos/
+
+# Local Python / test / infra tooling / Android client
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+tests/
+infra/
+scripts/
+android/
+
+# Environment files and secrets (runtime env comes solely from Cloud Run --set-env-vars / --set-secrets)
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.jks
+*.keystore
+*.json.key
+*service-account*.json
+*credentials*.json
+client_secret*.json
+google-services.json
+.secrets*
+
+# Terraform / IaC state
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+
+# Documentation (not required in runtime layers; Dockerfile uses --no-install-project)
+*.md
+
+# Note: catalog/ is intentionally NOT excluded so runtime Evergreen assets are copied into the image.

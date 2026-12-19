@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img">
+  <title>Classical Tabla</title>
+  <g id="layer-bg">
+    <circle cx="128" cy="128" r="112" fill="#EDE7F6"/>
+  </g>
+  <g id="layer-base">
+    <path d="M62 108 L194 108 L174 196 C158 210, 98 210, 82 196 Z" fill="#8D6E63" stroke="#4E342E" stroke-width="5"/><ellipse cx="128" cy="108" rx="68" ry="28" fill="#F5F5DC" stroke="#4E342E" stroke-width="5"/>
+  </g>
+  <g id="layer-detail">
+    <ellipse cx="128" cy="108" rx="28" ry="12" fill="#212121"/><path d="M74 128 L88 192 M104 134 L112 198 M152 134 L144 198 M182 128 L168 192" stroke="#D7CCC8" stroke-width="4"/>
+  </g>
+  <g id="layer-highlight">
+    <ellipse cx="116" cy="102" rx="16" ry="5" fill="#FFFFFF" opacity="0.45"/>
+  </g>
+</svg>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img">
+  <title>Garden Sprout</title>
+  <g id="layer-bg">
+    <circle cx="128" cy="128" r="112" fill="#F1F8E9"/>
+  </g>
+  <g id="layer-base">
+    <path d="M128 192 L128 112" stroke="#388E3C" stroke-width="10" stroke-linecap="round"/><path d="M128 134 C94 128, 72 100, 74 74 C104 72, 126 94, 128 134 Z" fill="#66BB6A" stroke="#2E7D32" stroke-width="4"/><path d="M128 118 C162 112, 184 86, 182 60 C152 58, 130 80, 128 118 Z" fill="#81C784" stroke="#2E7D32" stroke-width="4"/>
+  </g>
+  <g id="layer-detail">
+    <ellipse cx="128" cy="198" rx="64" ry="18" fill="#795548"/>
+  </g>
+  <g id="layer-highlight">
+    <path d="M90 88 Q106 98 118 118" fill="none" stroke="#C8E6C9" stroke-width="4" stroke-linecap="round"/>
+  </g>
+</svg>

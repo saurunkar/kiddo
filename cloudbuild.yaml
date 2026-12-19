@@ -1,0 +1,48 @@
+# Build-only Cloud Build pipeline (asia-south1).
+# Cloud Build SA lacks roles/run.admin; deploy digest-pinned images separately via infra/deploy_asia_south1.*
+substitutions:
+  _REGION: asia-south1
+  _REPO: mama-repo
+  _SERVICE: mama-api
+  _TAG: latest
+
+steps:
+  # Step 0: Hard security & test gate BEFORE docker build.
+  - name: python:3.12-slim
+    id: security-scan-and-test
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        pip install --no-cache-dir uv
+        uv sync --frozen
+        uv run python scripts/check_secrets.py --all
+        uv run pytest -q
+
+  # Step 1: Build linux/amd64 container image with zero secret build arguments.
+  - name: gcr.io/cloud-builders/docker
+    id: docker-build
+    waitFor: ["security-scan-and-test"]
+    args:
+      - build
+      - --platform=linux/amd64
+      - -t=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:${_TAG}
+      - -t=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:latest
+      - .
+
+  # Step 2: Push immutable tag and :latest to Artifact Registry.
+  - name: gcr.io/cloud-builders/docker
+    id: docker-push
+    waitFor: ["docker-build"]
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        docker push "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:${_TAG}"
+        if [ "${_TAG}" != "latest" ]; then
+          docker push "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:latest"
+        fi
+
+images:
+  - "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:${_TAG}"
+  - "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:latest"

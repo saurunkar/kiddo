@@ -1,0 +1,94 @@
+{
+  "$defs": {
+    "AccountStatus": {
+      "enum": [
+        "ACTIVE",
+        "SUSPENDED"
+      ],
+      "title": "AccountStatus",
+      "type": "string"
+    },
+    "LanguageTag": {
+      "enum": [
+        "en-IN",
+        "hi-IN",
+        "mr-IN",
+        "ta-IN",
+        "te-IN",
+        "hinglish",
+        "tinglish",
+        "tanglish",
+        "minglish"
+      ],
+      "title": "LanguageTag",
+      "type": "string"
+    },
+    "PlanTier": {
+      "enum": [
+        "FREE",
+        "STANDARD",
+        "PREMIUM"
+      ],
+      "title": "PlanTier",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Tenant-level parent configuration and plan tier.",
+  "properties": {
+    "family_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Family Id",
+      "type": "string"
+    },
+    "plan_tier": {
+      "$ref": "#/$defs/PlanTier",
+      "default": "FREE"
+    },
+    "account_status": {
+      "$ref": "#/$defs/AccountStatus",
+      "default": "ACTIVE"
+    },
+    "default_cap_minutes": {
+      "default": 15,
+      "maximum": 30,
+      "minimum": 1,
+      "title": "Default Cap Minutes",
+      "type": "integer"
+    },
+    "default_languages": {
+      "items": {
+        "$ref": "#/$defs/LanguageTag"
+      },
+      "minItems": 1,
+      "title": "Default Languages",
+      "type": "array"
+    },
+    "max_children": {
+      "default": 5,
+      "maximum": 5,
+      "minimum": 1,
+      "title": "Max Children",
+      "type": "integer"
+    },
+    "updated_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Updated At"
+    }
+  },
+  "required": [
+    "family_id"
+  ],
+  "title": "FamilySettingsV1",
+  "type": "object"
+}

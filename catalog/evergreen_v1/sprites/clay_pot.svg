@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img">
+  <title>Terracotta Matka</title>
+  <g id="layer-bg">
+    <circle cx="128" cy="128" r="112" fill="#FFF3E0"/>
+  </g>
+  <g id="layer-base">
+    <ellipse cx="128" cy="148" rx="68" ry="58" fill="#D86A42" stroke="#8D3B1D" stroke-width="5"/><rect x="94" y="64" width="68" height="32" rx="10" fill="#C85B34" stroke="#8D3B1D" stroke-width="5"/>
+  </g>
+  <g id="layer-detail">
+    <path d="M72 136 Q128 162 184 136" fill="none" stroke="#FFE0B2" stroke-width="7" stroke-dasharray="10 8"/><ellipse cx="128" cy="64" rx="40" ry="10" fill="#A14322"/>
+  </g>
+  <g id="layer-highlight">
+    <ellipse cx="102" cy="128" rx="14" ry="26" transform="rotate(14 102 128)" fill="#FFAB91" opacity="0.45"/>
+  </g>
+</svg>

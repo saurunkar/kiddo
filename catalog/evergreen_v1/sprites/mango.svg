@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img">
+  <title>Alphonso Mango</title>
+  <g id="layer-bg">
+    <circle cx="128" cy="128" r="112" fill="#FFF4D9"/>
+  </g>
+  <g id="layer-base">
+    <path d="M126 62 C178 60, 200 112, 180 162 C164 202, 108 214, 78 184 C54 160, 74 68, 126 62 Z" fill="#FFB300" stroke="#A65E00" stroke-width="5"/>
+  </g>
+  <g id="layer-detail">
+    <path d="M126 62 C122 44, 134 32, 146 30" fill="none" stroke="#5D4037" stroke-width="7" stroke-linecap="round"/><path d="M132 54 C156 36, 184 42, 186 58 C168 68, 148 68, 132 54 Z" fill="#43A047"/>
+  </g>
+  <g id="layer-highlight">
+    <ellipse cx="110" cy="118" rx="18" ry="30" transform="rotate(-18 110 118)" fill="#FFE082" opacity="0.65"/>
+  </g>
+</svg>

@@ -1,0 +1,90 @@
+{
+  "$defs": {
+    "IngestionStatus": {
+      "enum": [
+        "PENDING",
+        "EXIF_STRIPPED",
+        "EXTRACTED",
+        "FAILED",
+        "DELETED"
+      ],
+      "title": "IngestionStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Derived, IP-safe curriculum concept card extracted from parent uploads.",
+  "properties": {
+    "card_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Card Id",
+      "type": "string"
+    },
+    "family_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Family Id",
+      "type": "string"
+    },
+    "job_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Job Id",
+      "type": "string"
+    },
+    "title_label": {
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Title Label",
+      "type": "string"
+    },
+    "objects": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Objects",
+      "type": "array"
+    },
+    "phonics_cues": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Phonics Cues",
+      "type": "array"
+    },
+    "counting_motifs": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Counting Motifs",
+      "type": "array"
+    },
+    "source_ngram_hashes": {
+      "items": {
+        "pattern": "^[a-fA-F0-9]{64}$",
+        "type": "string"
+      },
+      "title": "Source Ngram Hashes",
+      "type": "array"
+    },
+    "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+    },
+    "status": {
+      "$ref": "#/$defs/IngestionStatus",
+      "default": "EXTRACTED"
+    }
+  },
+  "required": [
+    "card_id",
+    "family_id",
+    "job_id",
+    "title_label",
+    "expires_at"
+  ],
+  "title": "ConceptCardV1",
+  "type": "object"
+}
