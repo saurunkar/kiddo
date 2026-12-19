@@ -15,10 +15,10 @@ produces:
 consumes:
   - application/json
 
-# Replace the placeholder URL with the deployed mama-api Cloud Run service URL.
+# Replace the placeholder URL with the deployed mama-api Cloud Run service URL (gdp-event-hrtrj7).
 x-google-backend:
-  address: https://mama-api-2qurrnmu4a-el.a.run.app
-  jwt_audience: https://mama-api-2qurrnmu4a-el.a.run.app
+  address: https://mama-api-5aoqo4q5mq-el.a.run.app
+  jwt_audience: https://mama-api-5aoqo4q5mq-el.a.run.app
   path_translation: APPEND_PATH_TO_ADDRESS
   deadline: 30.0
 
@@ -27,9 +27,9 @@ securityDefinitions:
     authorizationUrl: ""
     flow: "implicit"
     type: "oauth2"
-    x-google-issuer: "https://securetoken.google.com/geminisprints26pnq-4819"
+    x-google-issuer: "https://securetoken.google.com/gdp-event-hrtrj7"
     x-google-jwks_uri: "https://www.googleapis.com/service_accounts/v1/metadata/x509/securetoken@system.gserviceaccount.com"
-    x-google-audiences: "geminisprints26pnq-4819"
+    x-google-audiences: "gdp-event-hrtrj7"
 
 paths:
   /v1/auth/totp/enroll:

@@ -17,14 +17,14 @@ class AppConfig:
     env: str = field(default_factory=lambda: os.getenv("MAMA_ENV", "prod"))
     service_role: str = field(default_factory=lambda: os.getenv("SERVICE_ROLE", "all"))
     service_name: str = field(default_factory=lambda: os.getenv("OTEL_SERVICE_NAME", "mama-api"))
-    gcp_project: str = field(default_factory=lambda: os.getenv("GCP_PROJECT", "geminisprints26pnq-4819"))
+    gcp_project: str = field(default_factory=lambda: os.getenv("GCP_PROJECT", "gdp-event-hrtrj7"))
     gcp_region: str = field(default_factory=lambda: os.getenv("GCP_REGION", "asia-south1"))
     vertex_ai_location: str = field(default_factory=lambda: os.getenv("VERTEX_AI_LOCATION", "global"))
     assets_bucket: str = field(
-        default_factory=lambda: os.getenv("MAMA_ASSETS_BUCKET", "mama-assets-geminisprints26pnq-4819")
+        default_factory=lambda: os.getenv("MAMA_ASSETS_BUCKET", "mama-assets-gdp-event-hrtrj7")
     )
     state_bucket: str = field(
-        default_factory=lambda: os.getenv("MAMA_STATE_BUCKET", "mama-state-geminisprints26pnq-4819")
+        default_factory=lambda: os.getenv("MAMA_STATE_BUCKET", "mama-state-gdp-event-hrtrj7")
     )
     cookie_secret: str = field(default_factory=lambda: os.getenv("MAMA_COOKIE_SECRET", ""))
     web_client_id: str = field(default_factory=lambda: os.getenv("WEB_CLIENT_ID", ""))

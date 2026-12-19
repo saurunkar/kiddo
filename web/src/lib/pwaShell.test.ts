@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { resolveInitialBootstrapState } from '../App';
 import { apiClient } from './apiClient';
 import { offlineCatalog } from './offlineCatalog';
 import { soundSynth } from './soundSynth';
@@ -291,5 +292,25 @@ describe('PWA static shell & Service Worker security rules', () => {
     assert.equal(swSource.includes("pathname.startsWith('/internal/')"), true);
     assert.equal(swSource.includes("pathname.startsWith('/a2a/')"), true);
     assert.equal(swSource.includes("pathname.startsWith('/catalog/evergreen_v1/')"), true);
+  });
+
+  it('keeps initial offline bootstrap on parent consent screen without auto-entering offlinePreview', () => {
+    const offlineStart = resolveInitialBootstrapState({ currentlyOnline: false });
+    assert.equal(offlineStart.authState.authenticated, false);
+    assert.equal(offlineStart.authState.offlinePreview, false);
+    assert.equal(offlineStart.surfaceMode, 'parent');
+    assert.deepEqual(offlineStart.childrenProfiles, []);
+
+    const onlineUnauthed = resolveInitialBootstrapState({
+      currentlyOnline: true,
+      status: {
+        authenticated: false,
+        family_id: null,
+        totp_enrolled: false,
+        totp_elevated: false,
+      },
+    });
+    assert.equal(onlineUnauthed.authState.offlinePreview, false);
+    assert.equal(onlineUnauthed.surfaceMode, 'parent');
   });
 });

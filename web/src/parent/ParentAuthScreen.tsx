@@ -1,15 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  AlertTriangle,
-  ArrowLeft,
-  CheckCircle2,
-  Lock,
-  ShieldCheck,
-  Sparkles,
-  WifiOff,
-} from 'lucide-react';
 import { apiClient } from '../lib/apiClient';
 import { LiquidGlassSurface } from '../components/ui/LiquidGlassSurface';
+import { LegalPoliciesModal, type LegalPolicyTab } from './LegalPoliciesModal';
 
 interface GoogleCredentialResponse {
   credential?: string;
@@ -48,30 +40,27 @@ export interface ParentAuthScreenProps {
     totpElevated: boolean;
   }) => void;
   onStartOfflinePreview: () => void;
-  onExitToChildMode: () => void;
+  onExitToChildMode?: () => void;
 }
 
-/**
- * Parent Authentication & Instant Offline Family Preview entry screen.
- *
- * SECURITY & PLAY FAMILIES INVARIANTS:
- * - Dynamically loads `https://accounts.google.com/gsi/client` ONLY while this
- *   ParentAuthScreen is mounted and tears it down completely on unmount (never loaded in Child Mode).
- * - Exchanges Google credential via `apiClient.signInWithGoogle(idToken)` which sets
- *   `__Host-mama_session` HttpOnly cookie (never exposing raw session JWT to JS).
- * - Offers prominent 1-tap "Instant Offline Family Preview (100% Local — Zero Cloud Calls)".
- */
 export const ParentAuthScreen: React.FC<ParentAuthScreenProps> = ({
   onGoogleAuthenticated,
   onStartOfflinePreview,
-  onExitToChildMode,
 }) => {
   const gsiButtonRef = useRef<HTMLDivElement | null>(null);
+  const consentAcceptedRef = useRef<boolean>(false);
+
+  const [consentChecked, setConsentChecked] = useState<boolean>(false);
+  const [activePolicyModal, setActivePolicyModal] = useState<LegalPolicyTab | null>(null);
+
   const [clientId, setClientId] = useState<string>('');
   const [loadingConfig, setLoadingConfig] = useState<boolean>(true);
-  const [gsiReady, setGsiReady] = useState<boolean>(false);
   const [signingIn, setSigningIn] = useState<boolean>(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    consentAcceptedRef.current = consentChecked;
+  }, [consentChecked]);
 
   useEffect(() => {
     let cancelled = false;
@@ -108,9 +97,14 @@ export const ParentAuthScreen: React.FC<ParentAuthScreenProps> = ({
             ux_mode: 'popup',
             auto_select: false,
             callback: async (response: GoogleCredentialResponse) => {
-              if (!response.credential || cancelled) return;
+              if (cancelled) return;
+              if (!consentAcceptedRef.current) {
+                setNoticeMsg('Please check the box above to continue.');
+                return;
+              }
+              if (!response.credential) return;
               setSigningIn(true);
-              setErrorMsg(null);
+              setNoticeMsg(null);
               try {
                 const authRes = await apiClient.signInWithGoogle(response.credential);
                 if (cancelled) return;
@@ -120,10 +114,10 @@ export const ParentAuthScreen: React.FC<ParentAuthScreenProps> = ({
                 });
               } catch (err) {
                 if (!cancelled) {
-                  setErrorMsg(
+                  setNoticeMsg(
                     err instanceof Error
                       ? err.message
-                      : 'Google Sign-In verification failed. Please try again.'
+                      : 'Sign-in could not be completed. Please try again.'
                   );
                 }
               } finally {
@@ -139,9 +133,8 @@ export const ParentAuthScreen: React.FC<ParentAuthScreenProps> = ({
             size: 'large',
             shape: 'pill',
             text: 'continue_with',
-            width: 288,
+            width: 300,
           });
-          setGsiReady(true);
         };
 
         if (getGoogleIdApi()) {
@@ -157,9 +150,7 @@ export const ParentAuthScreen: React.FC<ParentAuthScreenProps> = ({
         script.onload = initButton;
         script.onerror = () => {
           if (!cancelled) {
-            setErrorMsg(
-              'Google Sign-In script could not be reached. Use Instant Offline Family Preview below.'
-            );
+            setClientId('');
           }
         };
         document.head.appendChild(script);
@@ -178,155 +169,181 @@ export const ParentAuthScreen: React.FC<ParentAuthScreenProps> = ({
     };
   }, [onGoogleAuthenticated]);
 
+  const handleToggleConsent = (checked: boolean) => {
+    consentAcceptedRef.current = checked;
+    setConsentChecked(checked);
+    if (checked) {
+      setNoticeMsg(null);
+    }
+  };
+
+  const handleStartPreviewClick = () => {
+    if (!consentChecked) {
+      setNoticeMsg('Please check the box above to continue.');
+      return;
+    }
+    onStartOfflinePreview();
+  };
+
   return (
     <div
-      className="mx-auto flex min-h-screen w-full max-w-4xl flex-col justify-center px-4 py-8 sm:px-6"
+      className="mx-auto flex min-h-screen w-full max-w-md flex-col items-center justify-center px-4 py-10"
       data-testid="parent-auth-screen"
     >
-      <div className="mb-4 flex items-center justify-between">
-        <button
-          type="button"
-          onClick={onExitToChildMode}
-          className="inline-flex min-h-[42px] items-center gap-2 rounded-2xl bg-white/85 px-4 py-2 text-xs font-bold text-slate-800 shadow-xs transition hover:bg-white"
-        >
-          <ArrowLeft className="h-4 w-4 text-emerald-700" aria-hidden="true" />
-          <span>Return to Child Play Mode</span>
-        </button>
-
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100/90 px-3 py-1 text-xs font-semibold text-emerald-900">
-          <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Mumbai Region · DPDP Compliant</span>
-        </span>
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Card 1: Instant Offline Family Preview (MESHFOSS pattern — prominent hero) */}
-        <LiquidGlassSurface
-          cornerRadius={30}
-          className="flex flex-col justify-between p-6 sm:p-8"
-          ariaLabel="Instant Offline Family Preview"
-        >
-          <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">
-              <Sparkles className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
-              <span>Zero Sign-Up Needed · 540 Evergreen Packs</span>
-            </span>
-
-            <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-slate-900">
-              Instant Offline Family Preview
-            </h1>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600">
-              Explore all 6 months of Mama activities (Ages 4, 5 &amp; 6 across 9 Indian languages
-              &amp; code-mixes) and test the full 5-tab Parent Console immediately on this device.
-            </p>
-
-            <ul className="mt-4 space-y-2 text-xs font-medium text-slate-700">
-              <li className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
-                <span>3 sample sibling profiles in volatile memory only (zero disk PII)</span>
-              </li>
-              <li className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
-                <span>All 5 tactile engines + local WebSpeech bilingual fallback</span>
-              </li>
-              <li className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
-                <span>PBKDF2-SHA256 Offline PIN &amp; WebAuthn Device Passkey Gate</span>
-              </li>
-            </ul>
+      <LiquidGlassSurface
+        cornerRadius={30}
+        className="w-full p-7 sm:p-9"
+        ariaLabel="Welcome to Mama"
+      >
+        {/* Minimal Calm Header */}
+        <div className="flex flex-col items-center text-center">
+          <div className="flex h-16 w-16 items-center justify-center rounded-3xl border-2 border-[#66BB6A]/40 bg-white shadow-xs">
+            <img src="/icons/mama-icon.svg" alt="Mama" className="h-11 w-11" />
           </div>
+          <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-slate-900">
+            Mama
+          </h1>
+          <p className="mt-1 text-sm font-medium text-slate-600">
+            Playful daily learning for ages 4–6
+          </p>
+        </div>
 
-          <div className="mt-6">
+        {/* Small Explicit Pre-Start Legal Consent Checkbox + 3 Popup Links */}
+        <div className="mt-7 flex items-start gap-2.5 text-left">
+          <input
+            id="mama-prestart-consent"
+            type="checkbox"
+            checked={consentChecked}
+            onChange={(e) => handleToggleConsent(e.target.checked)}
+            data-testid="legal-consent-checkbox"
+            className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-slate-300 accent-emerald-600"
+          />
+          <label
+            htmlFor="mama-prestart-consent"
+            className="text-xs leading-relaxed text-slate-600 select-none"
+          >
+            I have read and agree to the{' '}
             <button
               type="button"
-              onClick={onStartOfflinePreview}
-              data-testid="instant-offline-preview-btn"
-              className="inline-flex min-h-[54px] w-full items-center justify-center gap-2.5 rounded-2xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white shadow-md transition hover:bg-emerald-700"
+              data-testid="legal-link-privacy"
+              onClick={(e) => {
+                e.preventDefault();
+                setActivePolicyModal('privacy');
+              }}
+              className="font-semibold text-emerald-700 underline underline-offset-2 hover:text-emerald-800"
             >
-              <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Instant Offline Family Preview (100% Local — Zero Cloud Calls)</span>
+              Privacy Policy
             </button>
-          </div>
-        </LiquidGlassSurface>
+            ,{' '}
+            <button
+              type="button"
+              data-testid="legal-link-terms"
+              onClick={(e) => {
+                e.preventDefault();
+                setActivePolicyModal('terms');
+              }}
+              className="font-semibold text-emerald-700 underline underline-offset-2 hover:text-emerald-800"
+            >
+              Terms &amp; Conditions
+            </button>
+            , and{' '}
+            <button
+              type="button"
+              data-testid="legal-link-retention"
+              onClick={(e) => {
+                e.preventDefault();
+                setActivePolicyModal('retention');
+              }}
+              className="font-semibold text-emerald-700 underline underline-offset-2 hover:text-emerald-800"
+            >
+              Data Retention &amp; Processing
+            </button>
+            .
+          </label>
+        </div>
 
-        {/* Card 2: Cloud Family Account (Google Sign-In + Mandatory TOTP 2FA) */}
-        <LiquidGlassSurface
-          cornerRadius={30}
-          className="flex flex-col justify-between p-6 sm:p-8"
-          ariaLabel="Parent Google Sign-In"
-        >
-          <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-100 px-3 py-1 text-xs font-bold text-sky-900">
-              <ShieldCheck className="h-3.5 w-3.5 text-sky-700" aria-hidden="true" />
-              <span>Parent Cloud Account · 2-Step Verification</span>
-            </span>
+        {noticeMsg && (
+          <p
+            role="alert"
+            className="mt-3 text-center text-xs font-semibold text-amber-800"
+          >
+            {noticeMsg}
+          </p>
+        )}
 
-            <h2 className="mt-3 text-2xl font-extrabold tracking-tight text-slate-900">
-              Parent Sign-In &amp; Cloud Sync
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600">
-              Sign in with Google to manage encrypted sibling profiles, EXIF-stripped family book
-              uploads, live <code className="rounded bg-slate-100 px-1">gemini-4-live</code> voice
-              sessions, and server-authoritative daily timers.
-            </p>
-
-            <div className="mt-4 rounded-2xl border border-slate-200/80 bg-white/80 p-3.5 text-xs text-slate-700">
-              <p className="font-bold text-slate-900">Two-Factor Parent Lifecycle:</p>
-              <ol className="mt-1.5 list-inside list-decimal space-y-1 text-slate-600">
-                <li>Verify parent identity via Google Sign-In (`HttpOnly` cookie session)</li>
-                <li>Complete one-time Google Authenticator TOTP 2FA &amp; 8 backup codes</li>
-                <li>Configure Verifiable Parental Consent (DPDP) &amp; up to 5 children</li>
-              </ol>
+        {/* Gated Login & Start Actions */}
+        <div className="mt-5 flex flex-col items-center gap-3">
+          <div className="relative flex w-full justify-center">
+            <div
+              data-testid="google-signin-container"
+              className={`flex min-h-[44px] w-full items-center justify-center transition-opacity ${
+                consentChecked ? 'opacity-100' : 'pointer-events-none opacity-45 select-none'
+              }`}
+            >
+              {clientId ? (
+                <div ref={gsiButtonRef} className="flex min-h-[44px] items-center justify-center" />
+              ) : (
+                <button
+                  type="button"
+                  disabled={!consentChecked || loadingConfig || signingIn}
+                  onClick={() =>
+                    setNoticeMsg(
+                      'Google Sign-In is unavailable right now. Please select Try Offline Preview below.'
+                    )
+                  }
+                  className="inline-flex min-h-[44px] w-full max-w-[300px] items-center justify-center gap-2.5 rounded-full border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-800 shadow-2xs transition hover:bg-slate-50 disabled:cursor-not-allowed"
+                >
+                  <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#4285F4"
+                      d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82Z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24Z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09Z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96Z"
+                    />
+                  </svg>
+                  <span>{signingIn ? 'Signing in...' : 'Continue with Google'}</span>
+                </button>
+              )}
             </div>
 
-            {errorMsg && (
-              <div
-                role="alert"
-                className="mt-4 flex items-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-950"
-              >
-                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
-                <span>{errorMsg}</span>
-              </div>
+            {!consentChecked && (
+              <button
+                type="button"
+                data-testid="google-signin-consent-guard"
+                aria-label="Accept legal policies before signing in with Google"
+                onClick={() => setNoticeMsg('Please check the box above to continue.')}
+                className="absolute inset-0 z-10 cursor-not-allowed rounded-full bg-transparent"
+              />
             )}
           </div>
 
-          <div className="mt-6 flex flex-col items-center gap-3">
-            {loadingConfig ? (
-              <div className="flex min-h-[48px] w-full items-center justify-center rounded-2xl border border-slate-200 bg-white/80 text-xs font-semibold text-slate-500">
-                Loading Google Identity configuration...
-              </div>
-            ) : clientId ? (
-              <div className="flex w-full flex-col items-center gap-2">
-                <div
-                  ref={gsiButtonRef}
-                  data-testid="google-signin-container"
-                  className="flex min-h-[46px] items-center justify-center"
-                />
-                {signingIn && (
-                  <span className="text-xs font-semibold text-emerald-700">
-                    Verifying Google ID token &amp; establishing HttpOnly session...
-                  </span>
-                )}
-                {!gsiReady && !errorMsg && (
-                  <span className="text-[11px] text-slate-500">
-                    Initializing Google Sign-In button...
-                  </span>
-                )}
-              </div>
-            ) : (
-              <div className="w-full rounded-2xl border border-slate-200 bg-slate-50/90 p-3.5 text-center text-xs text-slate-600">
-                Google OAuth Client ID is not configured on this environment. Use{' '}
-                <strong>Instant Offline Family Preview</strong> on the left to explore all 540 packs
-                and parent controls locally.
-              </div>
-            )}
+          <button
+            type="button"
+            disabled={!consentChecked}
+            onClick={handleStartPreviewClick}
+            data-testid="instant-offline-preview-btn"
+            className="inline-flex min-h-[46px] w-full max-w-[300px] items-center justify-center rounded-full bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            Try Offline Preview
+          </button>
+        </div>
+      </LiquidGlassSurface>
 
-            <p className="text-center text-[11px] text-slate-500">
-              Children never sign in or hold accounts. Zero Ad-ID or third-party trackers.
-            </p>
-          </div>
-        </LiquidGlassSurface>
-      </div>
+      <LegalPoliciesModal
+        open={activePolicyModal !== null}
+        initialTab={activePolicyModal ?? 'privacy'}
+        onClose={() => setActivePolicyModal(null)}
+      />
     </div>
   );
 };

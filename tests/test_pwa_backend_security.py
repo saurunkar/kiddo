@@ -220,7 +220,7 @@ def test_gcs_atomic_backend_object_layout_cas_retries_and_cascades(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake_client = _FakeGcsClient()
-    bucket_name = "mama-state-geminisprints26pnq-4819"
+    bucket_name = "mama-state-gdp-event-hrtrj7"
     backend = GcsAtomicStorageBackend(bucket_name=bucket_name, client=fake_client, max_retries=8)
     bkt = fake_client.bucket(bucket_name)
 
@@ -312,10 +312,18 @@ def test_gcs_atomic_backend_object_layout_cas_retries_and_cascades(
     with pytest.raises(ValueError):
         backend.get_doc("families", "../escape")
 
+    # Verify AppConfig default fallback strings target gdp-event-hrtrj7
+    monkeypatch.delenv("GCP_PROJECT", raising=False)
+    monkeypatch.delenv("MAMA_ASSETS_BUCKET", raising=False)
+    monkeypatch.delenv("MAMA_STATE_BUCKET", raising=False)
+    default_cfg = get_config()
+    assert default_cfg.gcp_project == "gdp-event-hrtrj7"
+    assert default_cfg.assets_bucket == "mama-assets-gdp-event-hrtrj7"
+    assert default_cfg.state_bucket == "mama-state-gdp-event-hrtrj7"
+
     # Verify get_storage() wires STORAGE_BACKEND=gcs
     set_storage_for_tests(None)
     monkeypatch.setenv("STORAGE_BACKEND", "gcs")
-    monkeypatch.setenv("MAMA_STATE_BUCKET", bucket_name)
     with patch("google.cloud.storage.Client", return_value=fake_client):
         resolved = get_storage(get_config())
         assert isinstance(resolved, GcsAtomicStorageBackend)

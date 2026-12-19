@@ -49,7 +49,7 @@ from src.timer.service import apply_heartbeat, apply_override, compute_lock_stat
 
 TEST_JWT_SECRET = "test-only-hs256-jwt-secret-value-0001"
 TEST_BUILDER_SECRET = "test-only-builder-secret-value-0001"
-BUILDER_EMAIL = "builder@geminisprints26pnq-4819.iam.gserviceaccount.com"
+BUILDER_EMAIL = "builder@gdp-event-hrtrj7.iam.gserviceaccount.com"
 
 
 def _build_test_app() -> FastAPI:

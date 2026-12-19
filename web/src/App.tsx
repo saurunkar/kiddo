@@ -5,16 +5,51 @@ import { LiquidAmbientWallpaper } from './components/ui/LiquidGlassSurface';
 import { apiClient } from './lib/apiClient';
 import { offlineCatalog } from './lib/offlineCatalog';
 import { soundSynth } from './lib/soundSynth';
-import type { ChildProfile } from './types/contracts';
+import type { AuthStatus, ChildProfile } from './types/contracts';
 
-interface AppAuthState {
+export interface AppAuthState {
   authenticated: boolean;
   totpEnrolled: boolean;
   totpElevated: boolean;
   offlinePreview: boolean;
 }
 
-type SurfaceMode = 'child' | 'parent';
+export type SurfaceMode = 'child' | 'parent';
+
+export function resolveInitialBootstrapState(params: {
+  currentlyOnline: boolean;
+  status?: AuthStatus | null;
+  loadedChildren?: ChildProfile[];
+}): {
+  authState: AppAuthState;
+  surfaceMode: SurfaceMode;
+  childrenProfiles: ChildProfile[];
+} {
+  if (!params.currentlyOnline || !params.status || !params.status.authenticated) {
+    return {
+      authState: {
+        authenticated: false,
+        totpEnrolled: false,
+        totpElevated: false,
+        offlinePreview: false,
+      },
+      surfaceMode: 'parent',
+      childrenProfiles: [],
+    };
+  }
+
+  const kids = params.loadedChildren ?? [];
+  return {
+    authState: {
+      authenticated: true,
+      totpEnrolled: Boolean(params.status.totp_enrolled),
+      totpElevated: Boolean(params.status.totp_elevated),
+      offlinePreview: false,
+    },
+    surfaceMode: params.status.totp_enrolled && kids.length > 0 ? 'child' : 'parent',
+    childrenProfiles: kids,
+  };
+}
 
 export const App: React.FC = () => {
   const [bootstrapping, setBootstrapping] = useState(true);
@@ -50,14 +85,10 @@ export const App: React.FC = () => {
       const currentlyOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
       if (!currentlyOnline) {
         if (!cancelled) {
-          setChildrenProfiles(offlineCatalog.getPreviewChildren());
-          setAuthState({
-            authenticated: false,
-            totpEnrolled: false,
-            totpElevated: false,
-            offlinePreview: true,
-          });
-          setSurfaceMode('child');
+          const initial = resolveInitialBootstrapState({ currentlyOnline: false });
+          setChildrenProfiles(initial.childrenProfiles);
+          setAuthState(initial.authState);
+          setSurfaceMode(initial.surfaceMode);
           setBootstrapping(false);
         }
         return;
@@ -67,39 +98,30 @@ export const App: React.FC = () => {
         const status = await apiClient.getAuthStatus();
         if (cancelled) return;
 
+        let loadedChildren: ChildProfile[] = [];
         if (status.authenticated) {
-          let loadedChildren: ChildProfile[] = [];
           try {
             loadedChildren = await apiClient.listChildren();
           } catch {
             loadedChildren = [];
           }
           if (cancelled) return;
-
-          setChildrenProfiles(loadedChildren);
-          setAuthState({
-            authenticated: true,
-            totpEnrolled: status.totp_enrolled,
-            totpElevated: status.totp_elevated,
-            offlinePreview: false,
-          });
-          setSurfaceMode(
-            status.totp_enrolled && loadedChildren.length > 0 ? 'child' : 'parent'
-          );
-        } else {
-          setChildrenProfiles([]);
-          setAuthState({
-            authenticated: false,
-            totpEnrolled: false,
-            totpElevated: false,
-            offlinePreview: false,
-          });
-          setSurfaceMode('parent');
         }
+
+        const initial = resolveInitialBootstrapState({
+          currentlyOnline: true,
+          status,
+          loadedChildren,
+        });
+        setChildrenProfiles(initial.childrenProfiles);
+        setAuthState(initial.authState);
+        setSurfaceMode(initial.surfaceMode);
       } catch {
         if (!cancelled) {
-          setChildrenProfiles([]);
-          setSurfaceMode('parent');
+          const fallback = resolveInitialBootstrapState({ currentlyOnline: true, status: null });
+          setChildrenProfiles(fallback.childrenProfiles);
+          setAuthState(fallback.authState);
+          setSurfaceMode(fallback.surfaceMode);
         }
       } finally {
         if (!cancelled) {
@@ -168,12 +190,15 @@ export const App: React.FC = () => {
   }, []);
 
   const handleExitToChildMode = useCallback(() => {
+    if (!authState.authenticated && !authState.offlinePreview) {
+      return;
+    }
     setGateModalOpen(false);
     if (authState.offlinePreview && childrenProfiles.length === 0) {
       setChildrenProfiles(offlineCatalog.getPreviewChildren());
     }
     setSurfaceMode('child');
-  }, [authState.offlinePreview, childrenProfiles.length]);
+  }, [authState.authenticated, authState.offlinePreview, childrenProfiles.length]);
 
   const effectiveChildren = useMemo(() => {
     if (authState.offlinePreview && childrenProfiles.length === 0) {

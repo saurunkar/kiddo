@@ -2,18 +2,20 @@ swagger: "2.0"
 info:
   title: Mama Educator Public PWA and Customer API Gateway
   description: >
-    GCP API Gateway OpenAPI 2.0 specification serving the Mama Educator static PWA,
-    read-only Evergreen catalog assets, and customer /v1/** API routes backed by
-    Cloud Run (asia-south1) via keyless service-to-service OIDC authentication.
-    Internal builder (/internal/**) and A2A (/a2a/**) endpoints are strictly omitted.
+    GCP API Gateway OpenAPI 2.0 specification for target project gdp-event-hrtrj7
+    serving the Mama Educator static PWA, read-only Evergreen catalog assets, and
+    customer /v1/** API routes backed by Cloud Run (asia-south1) via keyless
+    service-to-service OIDC authentication. Internal builder (/internal/**) and
+    A2A (/a2a/**) endpoints are strictly omitted.
   version: "1.1.0"
 
 schemes:
   - https
 
+# Dynamically rewritten by infra/deploy_asia_south1.* to the deployed mama-api Cloud Run URL.
 x-google-backend:
-  address: https://mama-api-2qurrnmu4a-el.a.run.app
-  jwt_audience: https://mama-api-2qurrnmu4a-el.a.run.app
+  address: https://mama-api-5aoqo4q5mq-el.a.run.app
+  jwt_audience: https://mama-api-5aoqo4q5mq-el.a.run.app
   path_translation: APPEND_PATH_TO_ADDRESS
   deadline: 60.0
 

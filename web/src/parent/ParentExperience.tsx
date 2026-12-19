@@ -113,13 +113,12 @@ export const ParentExperience: React.FC<ParentExperienceProps> = ({
     });
   }, [onAuthStateChange, onChildrenChange]);
 
-  // 1. Unauthenticated & not in Offline Preview -> Google Sign-In or Instant Offline Preview
+  // 1. Unauthenticated & not in Offline Preview -> Minimal Consented Start Screen
   if (!isAuthenticated && !isOfflinePreview) {
     return (
       <ParentAuthScreen
         onGoogleAuthenticated={handleGoogleAuthenticated}
         onStartOfflinePreview={handleStartOfflinePreview}
-        onExitToChildMode={onExitToChildMode}
       />
     );
   }
