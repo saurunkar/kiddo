@@ -43,6 +43,7 @@ def test_repo_passes_secret_scanner() -> None:
     ("rule_id", "secret_value"),
     [
         ("SEC-GOOGLE-API-KEY", "".join(["AI", "za", "Sy", "A" * 33])),
+        ("SEC-GOOGLE-AQ-API-KEY", "".join(["A", "Q.", "Ab8", "X" * 44])),
         ("SEC-GOOGLE-OAUTH-TOKEN", "".join(["ya", "29.", "AbCdEf123456_xyz"])),
         ("SEC-PRIVATE-KEY-PEM", "".join(["-----BEG", "IN RSA ", "PRIVATE KEY-----"])),
         ("SEC-GCP-SA-JSON", "".join(['{"ty', 'pe": "servi', 'ce_account"}'])),
@@ -255,3 +256,26 @@ def test_supporting_infra_files_exist_and_conform() -> None:
 def test_scanner_module_handles_empty_input() -> None:
     mod = _load_scanner()
     assert mod.scan_text("empty.txt", "") == []
+
+
+def test_observability_redacts_synthetic_aq_key() -> None:
+    import logging
+    from src.observability import PiiRedactingJsonFormatter, scrub_text
+
+    fake_aq_key = "".join(["A", "Q.", "Ab8", "X" * 44])
+    assert fake_aq_key not in scrub_text(f"leak test key={fake_aq_key}")
+    assert "[REDACTED]" in scrub_text(f"leak test key={fake_aq_key}")
+
+    formatter = PiiRedactingJsonFormatter()
+    record = logging.LogRecord(
+        name="mama.test",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg=f"header value {fake_aq_key}",
+        args=(),
+        exc_info=None,
+    )
+    rendered = formatter.format(record)
+    assert fake_aq_key not in rendered
+    assert "[REDACTED]" in rendered

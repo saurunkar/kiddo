@@ -39,6 +39,7 @@ _SA_TYPE_FIELD = r'"type"\s*:\s*"service_account"'
 
 SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("SEC-GOOGLE-API-KEY", re.compile(r"AIza[0-9A-Za-z\-_]{35}")),
+    ("SEC-GOOGLE-AQ-API-KEY", re.compile(r"\bAQ\.[0-9A-Za-z\-_]{30,}\b")),
     ("SEC-GOOGLE-OAUTH-TOKEN", re.compile(r"ya29\.[0-9A-Za-z\-_]{10,}")),
     ("SEC-PRIVATE-KEY-PEM", re.compile(_PEM_HEADER)),
     ("SEC-GCP-SA-JSON", re.compile(_SA_TYPE_FIELD)),

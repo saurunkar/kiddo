@@ -39,6 +39,7 @@ SENSITIVE_KEYS: frozenset[str] = frozenset(
 
 _REDACT_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"AIza[0-9A-Za-z\-_]{35}"),
+    re.compile(r"\bAQ\.[0-9A-Za-z\-_]{30,}\b"),
     re.compile(r"ya29\.[0-9A-Za-z\-_]+"),
     re.compile(r"gh[pousr]_[0-9A-Za-z]{20,}"),
     re.compile(r"github_pat_[0-9A-Za-z_]{20,}"),
