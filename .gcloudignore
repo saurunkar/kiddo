@@ -1,6 +1,8 @@
-# VCS and local reference repos
+# VCS, submission media, and local reference repos
 .git/
 WORK_Repos/
+submission/
+README.md
 
 # Local Python / Node / Android / test artifacts
 .venv/

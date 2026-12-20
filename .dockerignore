@@ -1,8 +1,9 @@
-# VCS, CI, hooks, and local reference repos
+# VCS, CI, hooks, submission media, and local reference repos
 .git/
 .github/
 .githooks/
 WORK_Repos/
+submission/
 
 # Local Python / test / infra tooling / Android client
 .venv/
