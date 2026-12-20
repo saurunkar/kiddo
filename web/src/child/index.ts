@@ -12,7 +12,12 @@ export {
   INDIAN_WEEKLY_THEMES,
   describeItemVisual,
   describeBucketVisual,
+  buildPlayfulMistakeHint,
+  buildPlayfulCelebration,
+  buildMamaGiggleLine,
   type MamaRegionalStyle,
+  type ChildMistakeReaction,
+  type ChildMistakeReactionKind,
 } from './curriculumMeta';
 export { TapEngine, type TapEngineProps } from './engines/TapEngine';
 export { DragDropEngine, type DragDropEngineProps } from './engines/DragDropEngine';

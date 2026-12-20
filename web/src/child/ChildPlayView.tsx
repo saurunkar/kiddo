@@ -6,7 +6,9 @@ import {
   Clock,
   Film,
   Moon,
+  Play,
   RotateCw,
+  Sparkles,
   Users,
 } from 'lucide-react';
 import type {
@@ -22,11 +24,15 @@ import { offlineCatalog } from '../lib/offlineCatalog';
 import { soundSynth } from '../lib/soundSynth';
 import { voicePlayer } from '../lib/voicePlayer';
 import {
+  buildMamaGiggleLine,
+  buildPlayfulCelebration,
+  buildPlayfulMistakeHint,
   formatNumeralsForLang,
   getThemeForDay,
   LANGUAGE_META,
   MODULE_META_BY_ID,
   resolveAvatarSprite,
+  type ChildMistakeReaction,
 } from './curriculumMeta';
 import { MamaMascot, type MamaMascotState } from './MamaMascot';
 import { MicroVideoModal } from './MicroVideoModal';
@@ -46,6 +52,8 @@ export interface ChildPlayViewProps {
   onSwitchSibling: () => void;
   onRequestParentGate: () => void;
 }
+
+const CELEBRATION_BREATHER_AFTER_AUDIO_MS = 1800;
 
 function createVolatileBootId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -107,11 +115,17 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
   const [loadingPack, setLoadingPack] = useState(true);
   const [currentSceneIdx, setCurrentSceneIdx] = useState(0);
   const [completedSceneIds, setCompletedSceneIds] = useState<string[]>([]);
+  const [isCelebratingScene, setIsCelebratingScene] = useState(false);
   const [packFinishedCalmly, setPackFinishedCalmly] = useState(false);
 
   const [mamaState, setMamaState] = useState<MamaMascotState>('idle');
+  const [activeLineText, setActiveLineText] = useState<string | null>(null);
   const [visemeLevel, setVisemeLevel] = useState(0);
   const [videoModalOpen, setVideoModalOpen] = useState(false);
+
+  // Celebration lifecycle refs (prevents cut-offs and prevents double-advance)
+  const celebrationRunIdRef = useRef<number>(0);
+  const celebrationAutoTimerRef = useRef<number | null>(null);
 
   // Anti-Refresh Timer Controller State
   const bootIdRef = useRef<string>(createVolatileBootId());
@@ -139,6 +153,14 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
   );
   lockStateRef.current = effectiveLockState;
 
+  const clearCelebrationSchedule = useCallback(() => {
+    celebrationRunIdRef.current += 1;
+    if (celebrationAutoTimerRef.current !== null) {
+      window.clearTimeout(celebrationAutoTimerRef.current);
+      celebrationAutoTimerRef.current = null;
+    }
+  }, []);
+
   const applyServerLedger = useCallback((ledger: TimerLedger) => {
     setCapMinutes(ledger.cap_minutes);
     setConsumedSec((prev) => Math.max(prev, ledger.consumed_sec));
@@ -154,10 +176,13 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
   // Load Hydrated DailyPack
   useEffect(() => {
     let cancelled = false;
+    clearCelebrationSchedule();
     setLoadingPack(true);
     setCurrentSceneIdx(0);
     setCompletedSceneIds([]);
+    setIsCelebratingScene(false);
     setPackFinishedCalmly(false);
+    setActiveLineText(null);
 
     const loadPack = async () => {
       const online = typeof navigator !== 'undefined' ? navigator.onLine : false;
@@ -186,7 +211,7 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [child, normalizedDay, currentChildToday, isOfflinePreview]);
+  }, [child, normalizedDay, currentChildToday, isOfflinePreview, clearCelebrationSchedule]);
 
   // Initial authoritative TimerLedger fetch when online
   useEffect(() => {
@@ -291,6 +316,7 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
 
     if ((effectiveLockState === 'LOCKED' || packFinishedCalmly) && !lockedChimeTriggeredRef.current) {
       lockedChimeTriggeredRef.current = true;
+      clearCelebrationSchedule();
       voicePlayer.stop();
       soundSynth.stopLullaby();
       if (lullabyAudioElRef.current) {
@@ -303,6 +329,8 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
       void voicePlayer.speak({
         text: `${langMeta.praiseWord}, ${child.display_name}! ${langMeta.seeYouTomorrow}`,
         languageTag: primaryLang,
+        priority: 'celebration',
+        interrupt: true,
       });
     }
   }, [
@@ -312,11 +340,13 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
     langMeta.seeYouTomorrow,
     child.display_name,
     primaryLang,
+    clearCelebrationSchedule,
   ]);
 
-  // Cleanup audio & TTS on unmount
+  // Cleanup audio & timers on unmount
   useEffect(() => {
     return () => {
+      clearCelebrationSchedule();
       voicePlayer.stop();
       soundSynth.stopLullaby();
       if (lullabyAudioElRef.current) {
@@ -324,7 +354,7 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
         lullabyAudioElRef.current = null;
       }
     };
-  }, []);
+  }, [clearCelebrationSchedule]);
 
   const scenes: PackScene[] = useMemo(() => {
     if (!pack || !pack.scenes.length) return [];
@@ -342,12 +372,38 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
     return currentScene.localized_prompts?.[primaryLang] ?? currentScene.mama_prompt;
   }, [currentScene, primaryLang]);
 
+  // Warm LRU TTS cache ahead of time so prompts & celebrations play in ~0ms!
+  useEffect(() => {
+    if (!scenes.length || effectiveLockState === 'LOCKED') return;
+    const nextScene = scenes[currentSceneIdx + 1];
+    const nextPrompt = nextScene
+      ? nextScene.localized_prompts?.[primaryLang] ?? nextScene.mama_prompt
+      : '';
+    const cheerLine = buildPlayfulCelebration(primaryLang, child.display_name, currentSceneIdx);
+    const giggleLine = buildMamaGiggleLine(primaryLang);
+
+    voicePlayer.prefetch(
+      [scenePromptText, nextPrompt, cheerLine, giggleLine].filter(Boolean),
+      primaryLang,
+    );
+  }, [
+    scenes,
+    currentSceneIdx,
+    scenePromptText,
+    primaryLang,
+    child.display_name,
+    effectiveLockState,
+  ]);
+
   const speakCurrentScenePrompt = useCallback(
     (promptToSpeak: string) => {
       if (!promptToSpeak) return;
+      setActiveLineText(promptToSpeak);
       void voicePlayer.speak({
         text: promptToSpeak,
         languageTag: primaryLang,
+        priority: 'prompt',
+        interrupt: true,
         onStateChange: (st) => {
           if (lockStateRef.current === 'SOFT_WRAP') {
             setMamaState('soft_wrap_wave');
@@ -361,9 +417,13 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
     [primaryLang],
   );
 
-  // Auto-speak scene prompt via voicePlayer on scene entry & stop cleanly on scene change
+  // Auto-speak scene prompt via voicePlayer when entering a new scene
   useEffect(() => {
+    clearCelebrationSchedule();
+    setIsCelebratingScene(false);
     setVideoModalOpen(false);
+    setActiveLineText(scenePromptText);
+
     if (!currentScene || effectiveLockState === 'LOCKED' || packFinishedCalmly) {
       return;
     }
@@ -377,20 +437,62 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
     return () => {
       voicePlayer.stop();
     };
-  }, [
-    currentScene?.scene_id,
-    scenePromptText,
-    effectiveLockState,
-    packFinishedCalmly,
-    speakCurrentScenePrompt,
-  ]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentScene?.scene_id, primaryLang, packFinishedCalmly]);
 
-  const handleSceneCompleted = useCallback(() => {
+  // Context-aware playful mistake hints (NEVER repeats scene prompt or formal greeting!)
+  const handleChildReaction = useCallback(
+    (reaction: ChildMistakeReaction) => {
+      if (isCelebratingScene || effectiveLockState === 'LOCKED') return;
+      const hintLine = buildPlayfulMistakeHint({
+        ...reaction,
+        languageTag: primaryLang,
+      });
+      setActiveLineText(hintLine);
+      void voicePlayer.speak({
+        text: hintLine,
+        languageTag: primaryLang,
+        priority: 'reaction',
+        interrupt: true,
+        onStateChange: (st) => {
+          if (lockStateRef.current === 'SOFT_WRAP') {
+            setMamaState('soft_wrap_wave');
+          } else {
+            setMamaState(st);
+          }
+        },
+        onVisemeLevel: (lvl) => setVisemeLevel(lvl),
+      });
+    },
+    [effectiveLockState, isCelebratingScene, primaryLang],
+  );
+
+  const handlePokeMama = useCallback(() => {
+    if (isCelebratingScene || effectiveLockState === 'LOCKED') return;
+    const giggleLine = buildMamaGiggleLine(primaryLang);
+    setActiveLineText(giggleLine);
+    void voicePlayer.speak({
+      text: giggleLine,
+      languageTag: primaryLang,
+      priority: 'reaction',
+      interrupt: true,
+      onStateChange: (st) => {
+        if (lockStateRef.current === 'SOFT_WRAP') {
+          setMamaState('soft_wrap_wave');
+        } else {
+          setMamaState(st);
+        }
+      },
+      onVisemeLevel: (lvl) => setVisemeLevel(lvl),
+    });
+  }, [effectiveLockState, isCelebratingScene, primaryLang]);
+
+  const advanceAfterSceneCelebration = useCallback(() => {
+    clearCelebrationSchedule();
+    voicePlayer.stop();
+    setIsCelebratingScene(false);
+
     if (!currentScene) return;
-    setCompletedSceneIds((prev) =>
-      prev.includes(currentScene.scene_id) ? prev : [...prev, currentScene.scene_id],
-    );
-
     if (effectiveLockState === 'SOFT_WRAP' && currentScene.wrap_safe !== false) {
       setMamaState('soft_wrap_wave');
       setPackFinishedCalmly(true);
@@ -398,19 +500,74 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
     }
 
     if (currentSceneIdx < scenes.length - 1) {
-      setMamaState('encouraging');
-      window.setTimeout(() => {
-        setCurrentSceneIdx((idx) => Math.min(scenes.length - 1, idx + 1));
-      }, 450);
+      setCurrentSceneIdx((idx) => Math.min(scenes.length - 1, idx + 1));
     } else {
       setPackFinishedCalmly(true);
     }
-  }, [currentScene, currentSceneIdx, effectiveLockState, scenes.length]);
+  }, [clearCelebrationSchedule, currentScene, currentSceneIdx, effectiveLockState, scenes.length]);
+
+  /**
+   * Unhurried Audio-Synced Interactive Celebration Stage:
+   * Keeps the completed activity board visible, renders glowing High-Five `🙌 ▶` button,
+   * awaits 100% completion of `voicePlayer.speak(celebrationLine)`, and only THEN
+   * gives a calm 1.8s breather before advancing (or advances immediately on High-Five tap!).
+   */
+  const handleSceneCompleted = useCallback(() => {
+    if (!currentScene || isCelebratingScene) return;
+
+    setCompletedSceneIds((prev) =>
+      prev.includes(currentScene.scene_id) ? prev : [...prev, currentScene.scene_id],
+    );
+    setIsCelebratingScene(true);
+    setMamaState(effectiveLockState === 'SOFT_WRAP' ? 'soft_wrap_wave' : 'encouraging');
+    soundSynth.playMagicSparkle();
+
+    const cheerLine = buildPlayfulCelebration(primaryLang, child.display_name, currentSceneIdx);
+    setActiveLineText(cheerLine);
+
+    celebrationRunIdRef.current += 1;
+    const runId = celebrationRunIdRef.current;
+
+    void (async () => {
+      await voicePlayer.speak({
+        text: cheerLine,
+        languageTag: primaryLang,
+        priority: 'celebration',
+        interrupt: true,
+        onStateChange: (st) => {
+          if (lockStateRef.current === 'SOFT_WRAP') {
+            setMamaState('soft_wrap_wave');
+          } else {
+            setMamaState(st === 'speaking' ? 'speaking' : 'encouraging');
+          }
+        },
+        onVisemeLevel: (lvl) => setVisemeLevel(lvl),
+      });
+
+      if (celebrationRunIdRef.current !== runId) {
+        return;
+      }
+
+      celebrationAutoTimerRef.current = window.setTimeout(() => {
+        if (celebrationRunIdRef.current === runId) {
+          advanceAfterSceneCelebration();
+        }
+      }, CELEBRATION_BREATHER_AFTER_AUDIO_MS);
+    })();
+  }, [
+    advanceAfterSceneCelebration,
+    child.display_name,
+    currentScene,
+    currentSceneIdx,
+    effectiveLockState,
+    isCelebratingScene,
+    primaryLang,
+  ]);
 
   const remainingSec = Math.max(0, capMinutes * 60 - consumedSec);
   const remainingMinDisplay = Math.max(1, Math.ceil(remainingSec / 60));
 
-  // LOCKED or Calm Completion Stamp Screen (rest-first, zero replay prompts)
+  // LOCKED or Calm Completion Stamp Screen
   if (effectiveLockState === 'LOCKED' || packFinishedCalmly) {
     const completionHeading = `${langMeta.praiseWord}, ${child.display_name}! ${langMeta.seeYouTomorrow}`;
 
@@ -504,6 +661,7 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
     <div
       data-testid="child-play-view"
       data-lock-state={effectiveLockState}
+      data-celebrating={isCelebratingScene ? 'true' : 'false'}
       className="min-h-screen w-full flex flex-col justify-between select-none"
       style={{
         background:
@@ -512,12 +670,13 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
             : 'linear-gradient(180deg, #E8F5E9 0%, #FCFDF9 52%, #E3F2FD 100%)',
       }}
     >
-      {/* Clean Icon-First Top Bar: Road Back Circle + Calm Progress Dots + Timer Pill + 2s Parent Lock */}
+      {/* Clean Icon-First Top Bar */}
       <header className="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-3.5 pb-2 flex items-center justify-between gap-2">
         <button
           type="button"
           aria-label="Road"
           onClick={() => {
+            clearCelebrationSchedule();
             voicePlayer.stop();
             soundSynth.stopLullaby();
             soundSynth.playTap();
@@ -592,7 +751,7 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
       )}
 
       {/* Main Play Stage */}
-      <main className="w-full max-w-4xl mx-auto px-4 sm:px-6 py-3 flex-1 flex flex-col gap-3.5 justify-center">
+      <main className="relative w-full max-w-4xl mx-auto px-4 sm:px-6 py-3 flex-1 flex flex-col gap-3.5 justify-center">
         {/* Compact Picture Badge + Action-Triggered Micro-Video Icon Pill */}
         <div className="flex items-center justify-between gap-2">
           <div className="inline-flex items-center gap-2 rounded-full bg-white/95 border border-slate-200 px-3 py-1 text-sm font-extrabold text-slate-800 shadow-2xs">
@@ -626,21 +785,24 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
         <MamaMascot
           state={effectiveLockState === 'SOFT_WRAP' ? 'soft_wrap_wave' : mamaState}
           promptText={scenePromptText}
+          activeLineText={activeLineText}
           visemeLevel={visemeLevel}
           languageTag={primaryLang}
           ageYears={child.age_years}
           onTapSpeak={() => speakCurrentScenePrompt(scenePromptText)}
+          onPokeMama={handlePokeMama}
         />
 
-        {/* Tactile Activity Engine Switcher */}
-        <div className="w-full py-1">
+        {/* Tactile Activity Engine Switcher (Stays visible during High-Five Celebration!) */}
+        <div className="relative w-full py-1">
           {currentScene.interaction === 'tap' && (
             <TapEngine
               scene={currentScene}
               themeId={pack.theme_id ?? theme.themeId}
               ageYears={child.age_years}
               languageTag={primaryLang}
-              onGentleRetry={() => speakCurrentScenePrompt(scenePromptText)}
+              disabled={isCelebratingScene}
+              onChildReaction={handleChildReaction}
               onComplete={handleSceneCompleted}
             />
           )}
@@ -651,7 +813,8 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
               themeId={pack.theme_id ?? theme.themeId}
               ageYears={child.age_years}
               languageTag={primaryLang}
-              onGentleRetry={() => speakCurrentScenePrompt(scenePromptText)}
+              disabled={isCelebratingScene}
+              onChildReaction={handleChildReaction}
               onComplete={handleSceneCompleted}
             />
           )}
@@ -662,7 +825,8 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
               themeId={pack.theme_id ?? theme.themeId}
               ageYears={child.age_years}
               languageTag={primaryLang}
-              onGentleRetry={() => speakCurrentScenePrompt(scenePromptText)}
+              disabled={isCelebratingScene}
+              onChildReaction={handleChildReaction}
               onComplete={handleSceneCompleted}
             />
           )}
@@ -672,7 +836,8 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
               scene={currentScene}
               ageYears={child.age_years}
               languageTag={primaryLang}
-              onGentleRetry={() => speakCurrentScenePrompt(scenePromptText)}
+              disabled={isCelebratingScene}
+              onChildReaction={handleChildReaction}
               onComplete={handleSceneCompleted}
             />
           )}
@@ -685,15 +850,65 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
               ageYears={child.age_years}
               languageTag={primaryLang}
               isOfflinePreview={isOfflinePreview}
+              disabled={isCelebratingScene}
               onMamaStateChange={(st) => {
                 if (effectiveLockState !== 'SOFT_WRAP') {
                   setMamaState(st);
                 }
               }}
               onVisemeLevel={setVisemeLevel}
-              onGentleRetry={() => speakCurrentScenePrompt(scenePromptText)}
+              onChildReaction={handleChildReaction}
               onComplete={handleSceneCompleted}
             />
+          )}
+
+          {/* Interactive High-Five Celebration Stage Overlay */}
+          {isCelebratingScene && (
+            <motion.div
+              data-testid="scene-celebration-banner"
+              initial={{ opacity: 0, scale: 0.85, y: 16 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={{ type: 'spring', stiffness: 300, damping: 20 }}
+              className="mt-4 flex flex-col items-center justify-center"
+            >
+              {/* Joyful Floating Sparkles */}
+              <div
+                aria-hidden="true"
+                className="flex items-center justify-center gap-3 text-2xl mb-2 pointer-events-none"
+              >
+                {['✨', '🌟', '🎉', '🌟', '✨'].map((sp, i) => (
+                  <motion.span
+                    key={i}
+                    animate={{ y: [0, -8, 0], scale: [1, 1.2, 1] }}
+                    transition={{ duration: 0.9, delay: i * 0.1, repeat: Infinity }}
+                  >
+                    {sp}
+                  </motion.span>
+                ))}
+              </div>
+
+              <motion.button
+                type="button"
+                data-testid="scene-celebration-next-btn"
+                aria-label="High Five Next"
+                animate={{ scale: [1, 1.08, 1] }}
+                transition={{ duration: 1.0, repeat: Infinity, ease: 'easeInOut' }}
+                whileTap={{ scale: 0.92 }}
+                onClick={() => {
+                  navigator.vibrate?.(25);
+                  soundSynth.playMagicSparkle();
+                  advanceAfterSceneCelebration();
+                }}
+                className="inline-flex items-center justify-center gap-3 rounded-full px-8 py-4 text-white font-extrabold text-2xl shadow-2xl ring-4 ring-amber-200 cursor-pointer"
+                style={{
+                  background: 'linear-gradient(135deg, #FFB300 0%, #43A047 100%)',
+                }}
+              >
+                <span aria-hidden="true">🙌</span>
+                <Sparkles className="w-6 h-6 text-amber-100" />
+                <Play className="w-7 h-7 fill-white" />
+              </motion.button>
+            </motion.div>
           )}
         </div>
       </main>
@@ -708,6 +923,8 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
             aria-label="Previous"
             onClick={() => {
               if (currentSceneIdx > 0) {
+                clearCelebrationSchedule();
+                setIsCelebratingScene(false);
                 navigator.vibrate?.(15);
                 soundSynth.playTap();
                 setCurrentSceneIdx((idx) => Math.max(0, idx - 1));
@@ -756,15 +973,7 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
             onClick={() => {
               navigator.vibrate?.(15);
               soundSynth.playTap();
-              if (currentSceneIdx < scenes.length - 1) {
-                if (effectiveLockState === 'SOFT_WRAP' && currentScene.wrap_safe !== false) {
-                  setPackFinishedCalmly(true);
-                } else {
-                  setCurrentSceneIdx((idx) => idx + 1);
-                }
-              } else {
-                setPackFinishedCalmly(true);
-              }
+              advanceAfterSceneCelebration();
             }}
             className="w-16 h-16 rounded-full flex items-center justify-center text-white shadow-md active:scale-95 transition cursor-pointer"
             style={{

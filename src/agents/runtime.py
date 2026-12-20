@@ -261,7 +261,7 @@ def synthesize_pack_from_agent_context(
         obj = objects[idx % len(objects)]
         phonics = phonics_cues[idx % len(phonics_cues)]
         interaction = _MODULE_INTERACTION[module]
-        localized = build_localized_prompts(module, theme, count=(idx + 2))
+        localized = build_localized_prompts(module, theme, count=(idx + 2), scene_idx=idx)
         template = localized[LanguageTag.EN_IN.value]
         plain = template.replace("{{CHILD_NAME}}", "friend")
 

@@ -11,6 +11,7 @@ import logging
 import re
 import types
 import wave
+import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -34,12 +35,14 @@ from src.contracts.models import (
     LanguageTag,
     ModuleId,
     PackScene,
+    TapSpec,
     VoiceTurnSpec,
 )
 from src.live_voice.live4_service import FEMALE_VOICE_BY_LANGUAGE, build_live4_setup
 from src.live_voice.tts_service import (
     CLOUD_TTS_FEMALE_VOICES,
     GEMINI_TTS_MODEL,
+    build_expressive_mama_ssml,
     clear_tts_cache_for_tests,
     set_cloud_tts_transport_for_tests,
     synthesize_mama_tts,
@@ -126,17 +129,71 @@ _FORBIDDEN_ROMAN_HINDI_IN_SOUTH_OR_EN: frozenset[str] = frozenset(
     }
 )
 
+# Stiff formal plural/textbook imperatives banned across playful preschool scenes
+_FORBIDDEN_STIFF_FORMAL_IMPERATIVES: tuple[str, ...] = (
+    "नमस्कार",
+    "निवडा",
+    "स्पर्श करून पहा",
+    "योग्य क्रमाने लावा",
+    "अचूक निवडा",
+    "தேர்ந்தெடுங்கள்",
+    "சொல்லுங்கள்",
+    "చెప్పండి",
+    "ఎంచుకోండి",
+)
+
+# Formal greetings that must NEVER be repeated on Scenes 2..6 (`scene_idx >= 1`)
+_FORBIDDEN_FOLLOWUP_GREETINGS_LOWER: frozenset[str] = frozenset(
+    {
+        "नमस्कार",
+        "नमस्ते",
+        "வணக்கம்",
+        "నమస్కారం",
+        "namaskar",
+        "namaste",
+        "vanakkam",
+        "namaskaram",
+        "hello",
+    }
+)
+
 
 def _tokenize_words(text: str) -> list[str]:
     return [tok.strip(".,!?;:'\"()[]{}") for tok in text.split() if tok.strip(".,!?;:'\"()[]{}")]
 
 
-def _assert_prompt_purity_and_length(lang: str, raw_prompt: str, context: str) -> None:
-    assert "{{CHILD_NAME}}" in raw_prompt, f"{context} [{lang}] missing {{{{CHILD_NAME}}}}: {raw_prompt!r}"
+def _assert_prompt_purity_and_length(
+    lang: str,
+    raw_prompt: str,
+    context: str,
+    *,
+    scene_idx: int,
+) -> None:
     words = raw_prompt.split()
-    assert 4 <= len(words) <= 8, (
-        f"{context} [{lang}] must be 4..8 words, got {len(words)}: {raw_prompt!r}"
-    )
+    if scene_idx == 0:
+        assert "{{CHILD_NAME}}" in raw_prompt, (
+            f"{context} [{lang}] Scene 1 missing {{{{CHILD_NAME}}}}: {raw_prompt!r}"
+        )
+        assert 5 <= len(words) <= 11, (
+            f"{context} [{lang}] Scene 1 must be 5..11 words, got {len(words)}: {raw_prompt!r}"
+        )
+    else:
+        assert "{{CHILD_NAME}}" not in raw_prompt, (
+            f"{context} [{lang}] Scene {scene_idx + 1} must NOT repeat {{{{CHILD_NAME}}}}: {raw_prompt!r}"
+        )
+        assert 3 <= len(words) <= 9, (
+            f"{context} [{lang}] Scene {scene_idx + 1} must be 3..9 words, got {len(words)}: {raw_prompt!r}"
+        )
+        followup_lower_tokens = {w.lower() for w in _tokenize_words(raw_prompt)}
+        repeated_greetings = followup_lower_tokens.intersection(_FORBIDDEN_FOLLOWUP_GREETINGS_LOWER)
+        assert not repeated_greetings, (
+            f"{context} [{lang}] Scene {scene_idx + 1} repeated formal greeting {repeated_greetings}: {raw_prompt!r}"
+        )
+
+    for stiff_phrase in _FORBIDDEN_STIFF_FORMAL_IMPERATIVES:
+        assert stiff_phrase not in raw_prompt, (
+            f"{context} [{lang}] used stiff textbook imperative {stiff_phrase!r}: {raw_prompt!r}"
+        )
 
     stripped = raw_prompt.replace("{{CHILD_NAME}}", "").strip()
     lower_tokens = {w.lower() for w in _tokenize_words(stripped)}
@@ -150,50 +207,65 @@ def _assert_prompt_purity_and_length(lang: str, raw_prompt: str, context: str) -
         mr_tokens = set(_tokenize_words(stripped))
         leaked_hindi = mr_tokens.intersection(_FORBIDDEN_HINDI_WORDS_IN_MARATHI)
         assert not leaked_hindi, f"{context} [mr-IN] leaked Hindi words {leaked_hindi}: {raw_prompt!r}"
+        if scene_idx == 0:
+            assert raw_prompt.startswith("अरे वा {{CHILD_NAME}}!"), raw_prompt
 
     elif lang == LanguageTag.HI_IN.value:
         assert _DEVANAGARI_RE.search(stripped), f"{context} [hi-IN] missing Devanagari: {raw_prompt!r}"
         assert not _LATIN_RE.search(stripped), f"{context} [hi-IN] leaked Latin letters: {raw_prompt!r}"
         assert not _TAMIL_RE.search(stripped), f"{context} [hi-IN] leaked Tamil script: {raw_prompt!r}"
         assert not _TELUGU_RE.search(stripped), f"{context} [hi-IN] leaked Telugu script: {raw_prompt!r}"
+        if scene_idx == 0:
+            assert raw_prompt.startswith("अरे वाह {{CHILD_NAME}}!"), raw_prompt
 
     elif lang == LanguageTag.TA_IN.value:
         assert _TAMIL_RE.search(stripped), f"{context} [ta-IN] missing Tamil script: {raw_prompt!r}"
         assert not _LATIN_RE.search(stripped), f"{context} [ta-IN] leaked Latin letters: {raw_prompt!r}"
         assert not _DEVANAGARI_RE.search(stripped), f"{context} [ta-IN] leaked Devanagari: {raw_prompt!r}"
         assert not _TELUGU_RE.search(stripped), f"{context} [ta-IN] leaked Telugu script: {raw_prompt!r}"
+        if scene_idx == 0:
+            assert raw_prompt.startswith("வா {{CHILD_NAME}} கண்ணா!"), raw_prompt
 
     elif lang == LanguageTag.TE_IN.value:
         assert _TELUGU_RE.search(stripped), f"{context} [te-IN] missing Telugu script: {raw_prompt!r}"
         assert not _LATIN_RE.search(stripped), f"{context} [te-IN] leaked Latin letters: {raw_prompt!r}"
         assert not _DEVANAGARI_RE.search(stripped), f"{context} [te-IN] leaked Devanagari: {raw_prompt!r}"
         assert not _TAMIL_RE.search(stripped), f"{context} [te-IN] leaked Tamil script: {raw_prompt!r}"
+        if scene_idx == 0:
+            assert raw_prompt.startswith("రా {{CHILD_NAME}} బంగారం!"), raw_prompt
 
     elif lang == LanguageTag.EN_IN.value:
         assert not _ANY_INDIC_RE.search(stripped), f"{context} [en-IN] leaked Indic script: {raw_prompt!r}"
-        assert raw_prompt.startswith("Hello {{CHILD_NAME}}!"), f"{context} [en-IN] bad greeting: {raw_prompt!r}"
+        if scene_idx == 0:
+            assert raw_prompt.startswith("Yay {{CHILD_NAME}}! Let's play!"), (
+                f"{context} [en-IN] bad greeting: {raw_prompt!r}"
+            )
         leaked = lower_tokens.intersection(_FORBIDDEN_ROMAN_HINDI_IN_SOUTH_OR_EN)
         assert not leaked, f"{context} [en-IN] leaked non-English words {leaked}: {raw_prompt!r}"
 
     elif lang == LanguageTag.MINGLISH.value:
         assert not _ANY_INDIC_RE.search(stripped), f"{context} [minglish] leaked Indic script: {raw_prompt!r}"
-        assert raw_prompt.startswith("Namaskar {{CHILD_NAME}}!"), raw_prompt
+        if scene_idx == 0:
+            assert raw_prompt.startswith("Hey {{CHILD_NAME}}! Chala gammat karuya!"), raw_prompt
         leaked = lower_tokens.intersection(_FORBIDDEN_ROMAN_HINDI_IN_MINGLISH)
         assert not leaked, f"{context} [minglish] leaked Hindi words {leaked}: {raw_prompt!r}"
 
     elif lang == LanguageTag.HINGLISH.value:
         assert not _ANY_INDIC_RE.search(stripped), f"{context} [hinglish] leaked Indic script: {raw_prompt!r}"
-        assert raw_prompt.startswith("Namaste {{CHILD_NAME}}!"), raw_prompt
+        if scene_idx == 0:
+            assert raw_prompt.startswith("Hey {{CHILD_NAME}}! Chalo masti mein khelein!"), raw_prompt
 
     elif lang == LanguageTag.TANGLISH.value:
         assert not _ANY_INDIC_RE.search(stripped), f"{context} [tanglish] leaked Indic script: {raw_prompt!r}"
-        assert raw_prompt.startswith("Vanakkam {{CHILD_NAME}}!"), raw_prompt
+        if scene_idx == 0:
+            assert raw_prompt.startswith("Vaa {{CHILD_NAME}} kanna!"), raw_prompt
         leaked = lower_tokens.intersection(_FORBIDDEN_ROMAN_HINDI_IN_SOUTH_OR_EN)
         assert not leaked, f"{context} [tanglish] leaked Hindi words {leaked}: {raw_prompt!r}"
 
     elif lang == LanguageTag.TINGLISH.value:
         assert not _ANY_INDIC_RE.search(stripped), f"{context} [tinglish] leaked Indic script: {raw_prompt!r}"
-        assert raw_prompt.startswith("Namaskaram {{CHILD_NAME}}!"), raw_prompt
+        if scene_idx == 0:
+            assert raw_prompt.startswith("Raa {{CHILD_NAME}} bangaram!"), raw_prompt
         leaked = lower_tokens.intersection(_FORBIDDEN_ROMAN_HINDI_IN_SOUTH_OR_EN)
         assert not leaked, f"{context} [tinglish] leaked Hindi words {leaked}: {raw_prompt!r}"
 
@@ -224,6 +296,7 @@ def test_all_540_packs_3240_scenes_9_languages_pure_and_synced() -> None:
     pack_count = 0
     scene_count = 0
     prompt_count = 0
+    number_grab_checked = 0
 
     with gzip.open(packs_gz, "rt", encoding="utf-8") as fh:
         for raw_line in fh:
@@ -232,16 +305,31 @@ def test_all_540_packs_3240_scenes_9_languages_pure_and_synced() -> None:
                 continue
             pack = DailyPackV1.model_validate_json(line)
             pack_count += 1
-            for scene in pack.scenes:
+            for s_idx, scene in enumerate(pack.scenes):
                 scene_count += 1
                 assert set(scene.localized_prompts.keys()) == expected_langs
+                if scene.module == ModuleId.NUMBER_GRAB and isinstance(scene.interaction_spec, TapSpec):
+                    number_grab_checked += 1
+                    # Must include at least 1 playful distractor card outside correct_target_ids!
+                    assert len(scene.interaction_spec.target_ids) > len(
+                        scene.interaction_spec.correct_target_ids
+                    )
+                    assert set(scene.interaction_spec.correct_target_ids).issubset(
+                        set(scene.interaction_spec.target_ids)
+                    )
                 for lang_key, prompt_txt in scene.localized_prompts.items():
                     prompt_count += 1
-                    _assert_prompt_purity_and_length(lang_key, prompt_txt, scene.scene_id)
+                    _assert_prompt_purity_and_length(
+                        lang_key,
+                        prompt_txt,
+                        scene.scene_id,
+                        scene_idx=s_idx,
+                    )
 
     assert pack_count == 540
     assert scene_count == 3240
     assert prompt_count == 29_160
+    assert number_grab_checked > 100
 
 
 def test_personalized_pack_planner_prompts_also_pure_and_concise() -> None:
@@ -259,9 +347,14 @@ def test_personalized_pack_planner_prompts_also_pure_and_concise() -> None:
         pack, gate, used_fallback = plan_daily_pack(child, [], date_ist="2026-12-20")
         assert used_fallback is False
         assert gate.pack_verdict.verdict.value == "APPROVED"
-        for scene in pack.scenes:
+        for s_idx, scene in enumerate(pack.scenes):
             for lang_key, prompt_txt in scene.localized_prompts.items():
-                _assert_prompt_purity_and_length(lang_key, prompt_txt, scene.scene_id)
+                _assert_prompt_purity_and_length(
+                    lang_key,
+                    prompt_txt,
+                    scene.scene_id,
+                    scene_idx=s_idx,
+                )
     finally:
         set_storage_for_tests(None)
 
@@ -365,7 +458,20 @@ def test_public_tts_endpoint_cache_pii_safety_and_live_fallbacks(
         == 422
     )
 
-    # 2. Primary Cloud Text-to-Speech v1 REST path (MP3 + FEMALE voice payload check)
+    # 2. Primary Cloud Text-to-Speech v1 REST path (expressive SSML + fallback to plain text)
+    ssml_sample = build_expressive_mama_ssml(
+        "अरे वा अनन्या! चल खेळूया, ३ आंबे <मोजूया> & हसूया। शाब्बास?"
+    )
+    ssml_root = ET.fromstring(ssml_sample)
+    assert ssml_root.tag == "speak"
+    prosody_el = ssml_root.find("prosody")
+    assert prosody_el is not None
+    assert prosody_el.attrib.get("rate") == "92%"
+    assert prosody_el.attrib.get("pitch") == "+1.5st"
+    breaks = prosody_el.findall("break")
+    assert len(breaks) >= 3
+    assert all(b.attrib.get("time") == "220ms" for b in breaks)
+
     clear_tts_cache_for_tests()
     captured_tts_payloads: list[dict[str, Any]] = []
     fake_mp3 = b"ID3\x04\x00\x00\x00\x00\x00\x10FAKE_MP3_FRAMES"
@@ -381,17 +487,41 @@ def test_public_tts_endpoint_cache_pii_safety_and_live_fallbacks(
     try:
         cloud_resp = client.post(
             "/v1/public/tts",
-            json={"text": "नमस्कार! ३ आंबे मोजूया.", "language_tag": "mr-IN"},
+            json={"text": "अरे वा! चल खेळूया, ३ आंबे मोजूया बाळा!", "language_tag": "mr-IN"},
         )
         assert cloud_resp.status_code == 200
         assert cloud_resp.headers["content-type"].startswith("audio/mpeg")
         assert cloud_resp.headers["X-Mama-TTS-Provider"] == "cloud_tts"
         assert cloud_resp.content == fake_mp3
+        assert "ssml" in captured_tts_payloads[0]["input"]
+        assert '<break time="220ms"/>' in captured_tts_payloads[0]["input"]["ssml"]
         assert captured_tts_payloads[0]["voice"] == {
             "languageCode": "mr-IN",
             "name": "mr-IN-Wavenet-A",
             "ssmlGender": "FEMALE",
         }
+
+        # Verify automatic fallback from SSML to plain text if SSML returns 400
+        clear_tts_cache_for_tests()
+        fallback_calls: list[dict[str, Any]] = []
+
+        def _ssml_rejecting_cloud_tts(
+            _url: str, payload: dict[str, Any], _headers: dict[str, str]
+        ) -> tuple[int, dict[str, Any]]:
+            fallback_calls.append(payload)
+            if "ssml" in payload.get("input", {}):
+                return 400, {"error": "SSML unsupported"}
+            return 200, {"audioContent": base64.b64encode(fake_mp3).decode("ascii")}
+
+        set_cloud_tts_transport_for_tests(_ssml_rejecting_cloud_tts)
+        fb_resp = client.post(
+            "/v1/public/tts",
+            json={"text": "రా బంగారం! ఆడుకుందాం!", "language_tag": "te-IN"},
+        )
+        assert fb_resp.status_code == 200
+        assert len(fallback_calls) == 2
+        assert "ssml" in fallback_calls[0]["input"]
+        assert fallback_calls[1]["input"] == {"text": "రా బంగారం! ఆడుకుందాం!"}
     finally:
         set_cloud_tts_transport_for_tests(None)
 

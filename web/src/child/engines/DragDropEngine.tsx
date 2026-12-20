@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { Check, Plus } from 'lucide-react';
+import { Plus, Sparkles } from 'lucide-react';
 import type { AgeYears, DragDropSpec, LanguageTag, PackScene } from '../../types/contracts';
 import { soundSynth } from '../../lib/soundSynth';
 import { voicePlayer } from '../../lib/voicePlayer';
@@ -9,6 +9,7 @@ import {
   LANGUAGE_META,
   SEQUENCE_SLOT_WORDS,
   THEME_BY_ID,
+  type ChildMistakeReaction,
 } from '../curriculumMeta';
 import { HandHintOverlay } from '../HandHintOverlay';
 
@@ -18,7 +19,8 @@ export interface DragDropEngineProps {
   ageYears?: AgeYears;
   languageTag?: LanguageTag;
   disabled?: boolean;
-  onGentleRetry: (cue: string) => void;
+  onChildReaction?: (reaction: ChildMistakeReaction) => void;
+  onGentleRetry?: (cue: string) => void;
   onComplete: () => void;
 }
 
@@ -52,6 +54,7 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
   ageYears = 5,
   languageTag = 'en-IN',
   disabled = false,
+  onChildReaction,
   onGentleRetry,
   onComplete,
 }) => {
@@ -90,6 +93,7 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
   const [activeDrag, setActiveDrag] = useState<ActivePointerDrag | null>(null);
   const [hoveredZoneId, setHoveredZoneId] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
+  const [magicReactionActive, setMagicReactionActive] = useState(false);
   const [completed, setCompleted] = useState(false);
 
   const zoneRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -101,6 +105,7 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
     setActiveDrag(null);
     setHoveredZoneId(null);
     setRetryCount(0);
+    setMagicReactionActive(false);
     setCompleted(false);
   }, [scene.scene_id]);
 
@@ -111,7 +116,7 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
       const el = zoneRefs.current[zoneId];
       if (!el) continue;
       const rect = el.getBoundingClientRect();
-      const pad = 20;
+      const pad = 28;
       if (
         clientX >= rect.left - pad &&
         clientX <= rect.right + pad &&
@@ -124,16 +129,13 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
     return null;
   };
 
-  const attemptPlace = (itemId: string, targetZoneId: string) => {
+  const attemptPlace = async (itemId: string, targetZoneId: string) => {
     if (disabled || completed) return;
     const expectedZone = spec.drop_zone_map[itemId];
     const vis = describeItemVisual(itemId, themeId, languageTag);
 
     if (expectedZone === targetZoneId) {
       navigator.vibrate?.(20);
-      soundSynth.playSuccess();
-      void voicePlayer.speak({ text: vis.spokenWord, languageTag });
-
       const nextPlaced = { ...placedByZone, [targetZoneId]: itemId };
       setPlacedByZone(nextPlaced);
       setSelectedItemId(null);
@@ -141,20 +143,86 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
       const allSatisfied = Object.entries(spec.drop_zone_map).every(
         ([reqItem, reqZone]) => nextPlaced[reqZone] === reqItem,
       );
+
+      if (isCombineLab && allSatisfied) {
+        setCompleted(true);
+        setMagicReactionActive(true);
+        soundSynth.playMagicSparkle();
+        void voicePlayer.speak({
+          text: vis.spokenWord,
+          languageTag,
+          priority: 'word',
+          interrupt: true,
+        });
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 920));
+        onComplete();
+        return;
+      }
+
+      soundSynth.playCountNote(Object.keys(nextPlaced).length - 1);
       if (allSatisfied) {
         setCompleted(true);
-        void voicePlayer.speak({ text: langMeta.praiseWord, languageTag });
-        window.setTimeout(() => {
-          onComplete();
-        }, 700);
+        const speakDone = voicePlayer.speak({
+          text: vis.spokenWord,
+          languageTag,
+          priority: 'word',
+          interrupt: true,
+        });
+        await Promise.race([
+          speakDone,
+          new Promise<void>((resolve) => window.setTimeout(resolve, 850)),
+        ]);
+        onComplete();
+      } else {
+        void voicePlayer.speak({
+          text: vis.spokenWord,
+          languageTag,
+          priority: 'word',
+          interrupt: true,
+        });
       }
     } else {
       navigator.vibrate?.(15);
-      setRetryCount((c) => c + 1);
+      const attempt = retryCount + 1;
+      setRetryCount(attempt);
       soundSynth.playGentleRetry();
-      onGentleRetry('');
+
+      let expectedWord: string | undefined;
+      if (expectedZone) {
+        const expectedIdx = zoneIds.indexOf(expectedZone);
+        expectedWord =
+          SEQUENCE_SLOT_WORDS[expectedIdx]?.[languageTag] ?? vis.spokenWord;
+      } else {
+        const rightDraggable = Object.keys(spec.drop_zone_map)[0];
+        if (rightDraggable) {
+          expectedWord = describeItemVisual(rightDraggable, themeId, languageTag).spokenWord;
+        }
+      }
+
+      if (onChildReaction) {
+        onChildReaction({
+          kind: 'wrong_slot',
+          attempt,
+          touchedWord: vis.spokenWord,
+          expectedWord,
+        });
+      } else {
+        onGentleRetry?.('');
+      }
     }
   };
+
+  // Determine spotlighted target zone & card on retryCount >= 2
+  const activeHintCardId = useMemo(() => {
+    if (selectedItemId && spec.drop_zone_map[selectedItemId]) return selectedItemId;
+    if (activeDrag?.itemId && spec.drop_zone_map[activeDrag.itemId]) return activeDrag.itemId;
+    return Object.keys(spec.drop_zone_map).find((id) => !placedItemSet.has(id)) ?? null;
+  }, [selectedItemId, activeDrag, spec.drop_zone_map, placedItemSet]);
+
+  const spotlightZoneId =
+    retryCount >= 2 && activeHintCardId && !completed
+      ? spec.drop_zone_map[activeHintCardId]
+      : null;
 
   const activeDragVisual = activeDrag
     ? describeItemVisual(activeDrag.itemId, themeId, languageTag)
@@ -181,7 +249,6 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
               />
             </div>
 
-            {/* Pulsing Plus Connector */}
             <motion.div
               animate={{ scale: [1, 1.15, 1] }}
               transition={{ duration: 1.4, repeat: Infinity }}
@@ -197,6 +264,7 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
                 ? describeItemVisual(placedId, themeId, languageTag)
                 : null;
               const isHovered = hoveredZoneId === zoneId || Boolean(selectedItemId && !placedId);
+              const isSpotlighted = spotlightZoneId === zoneId && !placedId;
 
               return (
                 <div
@@ -205,17 +273,20 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
                     zoneRefs.current[zoneId] = el;
                   }}
                   data-testid={`drop-zone-${zoneId}`}
+                  data-spotlight={isSpotlighted ? 'true' : undefined}
                   onClick={() => {
                     if (selectedItemId && !placedId) {
-                      attemptPlace(selectedItemId, zoneId);
+                      void attemptPlace(selectedItemId, zoneId);
                     }
                   }}
                   className={`w-36 sm:w-44 h-34 rounded-3xl p-3 border-4 transition flex flex-col items-center justify-center text-center cursor-pointer ${
                     placedItem
                       ? 'bg-emerald-50 border-emerald-500 shadow-md'
-                      : isHovered
-                        ? 'bg-amber-50 border-amber-400 border-dashed scale-105'
-                        : 'bg-white/90 border-teal-300 border-dashed'
+                      : isSpotlighted
+                        ? 'bg-amber-50 border-amber-400 border-dashed ring-4 ring-amber-400 animate-pulse shadow-xl'
+                        : isHovered
+                          ? 'bg-amber-50 border-amber-400 border-dashed scale-105'
+                          : 'bg-white/90 border-teal-300 border-dashed'
                   }`}
                 >
                   {placedItem ? (
@@ -228,7 +299,7 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
                       )}
                     </>
                   ) : (
-                    <span className="text-4xl opacity-45" aria-hidden="true">
+                    <span className="text-4xl opacity-55" aria-hidden="true">
                       ✨
                     </span>
                   )}
@@ -237,14 +308,33 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
             })}
           </div>
 
-          {completed && (
+          {/* Joyful Animated Magic Reaction Card */}
+          {magicReactionActive && (
             <motion.div
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              className="mt-4 flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 text-white px-4 py-2.5 font-extrabold text-base shadow-md"
+              data-testid="wonder-magic-result-card"
+              initial={{ opacity: 0, scale: 0.72, y: 12 }}
+              animate={{ opacity: 1, scale: [1, 1.06, 1], y: 0 }}
+              transition={{ duration: 0.55 }}
+              className="mt-5 mx-auto max-w-xs rounded-3xl bg-gradient-to-r from-[#FFF8E1] via-[#E8F5E9] to-[#E0F7FA] border-4 border-amber-400 px-6 py-4 shadow-xl flex flex-col items-center text-center"
             >
-              <Check className="w-5 h-5 stroke-[3]" />
-              <span>🌟 {langMeta.praiseWord}!</span>
+              <div className="flex items-center justify-center gap-3">
+                <Sparkles className="w-7 h-7 text-amber-500 animate-spin" />
+                <motion.img
+                  src={theme?.spritePath ?? '/catalog/evergreen_v1/sprites/rainbow.svg'}
+                  alt=""
+                  animate={{ rotate: [0, -8, 8, 0], scale: [1, 1.16, 1] }}
+                  transition={{ duration: 0.7, repeat: Infinity }}
+                  className="w-16 h-16 object-contain drop-shadow-md"
+                />
+                <span className="text-4xl" aria-hidden="true">
+                  {theme?.medallionEmoji ?? '🌟'}
+                </span>
+              </div>
+              {!isAge4 && (
+                <span className="mt-2 text-base font-extrabold text-emerald-900">
+                  {langMeta.praiseWord}!
+                </span>
+              )}
             </motion.div>
           )}
         </div>
@@ -261,6 +351,7 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
               ? describeItemVisual(placedId, themeId, languageTag)
               : null;
             const isHighlighted = hoveredZoneId === zoneId || Boolean(selectedItemId && !placedId);
+            const isSpotlighted = spotlightZoneId === zoneId && !placedId;
             const slotWordMap = SEQUENCE_SLOT_WORDS[idx];
             const slotWord = slotWordMap ? slotWordMap[languageTag] : undefined;
 
@@ -271,23 +362,25 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
                   zoneRefs.current[zoneId] = el;
                 }}
                 data-testid={`drop-zone-${zoneId}`}
+                data-spotlight={isSpotlighted ? 'true' : undefined}
                 onClick={() => {
                   if (selectedItemId && !placedId) {
-                    attemptPlace(selectedItemId, zoneId);
+                    void attemptPlace(selectedItemId, zoneId);
                   } else if (slotWord) {
                     soundSynth.playTap();
-                    void voicePlayer.speak({ text: slotWord, languageTag });
+                    void voicePlayer.speak({ text: slotWord, languageTag, priority: 'word' });
                   }
                 }}
                 className={`min-h-[128px] sm:min-h-[142px] rounded-3xl p-3 border-4 transition flex flex-col items-center justify-between text-center cursor-pointer ${
                   placedItem
                     ? 'bg-emerald-50 border-emerald-500 shadow-sm'
-                    : isHighlighted
-                      ? 'bg-amber-50/90 border-amber-400 border-dashed scale-[1.02]'
-                      : 'bg-white/90 border-slate-300 border-dashed'
+                    : isSpotlighted
+                      ? 'bg-amber-50 border-amber-400 border-dashed ring-4 ring-amber-400 animate-pulse shadow-xl'
+                      : isHighlighted
+                        ? 'bg-amber-50/90 border-amber-400 border-dashed scale-[1.02]'
+                        : 'bg-white/90 border-slate-300 border-dashed'
                 }`}
               >
-                {/* Visual Dots (1 • 2 • 3) */}
                 <div className="flex items-center gap-1.5 pt-1" aria-hidden="true">
                   {Array.from({ length: idx + 1 }, (_, dIdx) => (
                     <span
@@ -332,7 +425,7 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
         </div>
       )}
 
-      {/* Tactile Draggable + Tap-to-Place Picture Cards (Zero instruction text!) */}
+      {/* Tactile Draggable + Tap-to-Place Picture Cards */}
       <div className="bg-white/90 rounded-3xl border-2 border-slate-200/90 p-4">
         <div className="flex flex-wrap items-center justify-center gap-3.5">
           {shuffledDraggables.map((itemId) => {
@@ -340,99 +433,111 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
             const item = describeItemVisual(itemId, themeId, languageTag);
             const isSelected = selectedItemId === itemId;
             const isBeingDragged = activeDrag?.itemId === itemId;
+            const isCardSpotlighted =
+              retryCount >= 2 && !completed && activeHintCardId === itemId;
 
-            return (
-              <div
-                key={itemId}
-                role="button"
-                tabIndex={0}
-                aria-label={item.spokenWord}
-                data-testid={`draggable-card-${itemId}`}
-                style={{ touchAction: 'none' }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    soundSynth.playTap();
-                    void voicePlayer.speak({ text: item.spokenWord, languageTag });
-                    setSelectedItemId((prev) => (prev === itemId ? null : itemId));
-                  }
-                }}
-                onPointerDown={(e) => {
-                  if (disabled || completed) return;
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  pointerStartPosRef.current = { x: e.clientX, y: e.clientY };
-                  setActiveDrag({
-                    itemId,
-                    pointerId: e.pointerId,
-                    x: e.clientX,
-                    y: e.clientY,
+          return (
+            <div
+              key={itemId}
+              role="button"
+              tabIndex={0}
+              aria-label={item.spokenWord}
+              data-testid={`draggable-card-${itemId}`}
+              data-spotlight={isCardSpotlighted ? 'true' : undefined}
+              style={{ touchAction: 'none' }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  soundSynth.playTap();
+                  void voicePlayer.speak({
+                    text: item.spokenWord,
+                    languageTag,
+                    priority: 'word',
                   });
-                }}
-                onPointerMove={(e) => {
-                  if (!activeDrag || activeDrag.pointerId !== e.pointerId) return;
-                  setActiveDrag({
-                    ...activeDrag,
-                    x: e.clientX,
-                    y: e.clientY,
+                  setSelectedItemId((prev) => (prev === itemId ? null : itemId));
+                }
+              }}
+              onPointerDown={(e) => {
+                if (disabled || completed) return;
+                e.currentTarget.setPointerCapture(e.pointerId);
+                pointerStartPosRef.current = { x: e.clientX, y: e.clientY };
+                setActiveDrag({
+                  itemId,
+                  pointerId: e.pointerId,
+                  x: e.clientX,
+                  y: e.clientY,
+                });
+              }}
+              onPointerMove={(e) => {
+                if (!activeDrag || activeDrag.pointerId !== e.pointerId) return;
+                setActiveDrag({
+                  ...activeDrag,
+                  x: e.clientX,
+                  y: e.clientY,
+                });
+                setHoveredZoneId(findDropZoneAtPoint(e.clientX, e.clientY));
+              }}
+              onPointerUp={(e) => {
+                if (!activeDrag || activeDrag.pointerId !== e.pointerId) return;
+                const start = pointerStartPosRef.current;
+                const moveDist = start
+                  ? Math.hypot(e.clientX - start.x, e.clientY - start.y)
+                  : 0;
+                const hitZone = findDropZoneAtPoint(e.clientX, e.clientY);
+
+                setActiveDrag(null);
+                setHoveredZoneId(null);
+                pointerStartPosRef.current = null;
+
+                if (hitZone && !placedByZone[hitZone]) {
+                  void attemptPlace(itemId, hitZone);
+                } else if (moveDist < 14) {
+                  soundSynth.playTap();
+                  void voicePlayer.speak({
+                    text: item.spokenWord,
+                    languageTag,
+                    priority: 'word',
                   });
-                  setHoveredZoneId(findDropZoneAtPoint(e.clientX, e.clientY));
-                }}
-                onPointerUp={(e) => {
-                  if (!activeDrag || activeDrag.pointerId !== e.pointerId) return;
-                  const start = pointerStartPosRef.current;
-                  const moveDist = start
-                    ? Math.hypot(e.clientX - start.x, e.clientY - start.y)
-                    : 0;
-                  const hitZone = findDropZoneAtPoint(e.clientX, e.clientY);
-
-                  setActiveDrag(null);
-                  setHoveredZoneId(null);
-                  pointerStartPosRef.current = null;
-
-                  if (hitZone && !placedByZone[hitZone]) {
-                    attemptPlace(itemId, hitZone);
-                  } else if (moveDist < 14) {
-                    soundSynth.playTap();
-                    void voicePlayer.speak({ text: item.spokenWord, languageTag });
-                    setSelectedItemId((prev) => (prev === itemId ? null : itemId));
-                  }
-                }}
-                onPointerCancel={() => {
-                  setActiveDrag(null);
-                  setHoveredZoneId(null);
-                  pointerStartPosRef.current = null;
-                }}
-                className={`min-w-[104px] sm:min-w-[124px] min-h-[104px] rounded-3xl px-4 py-3 border-4 shadow-sm flex flex-col items-center justify-center gap-1.5 transition cursor-grab active:cursor-grabbing ${
-                  isBeingDragged
-                    ? 'opacity-45 scale-95 border-amber-400 bg-amber-50'
-                    : isSelected
-                      ? 'bg-amber-50 border-amber-500 ring-4 ring-amber-200 scale-105'
+                  setSelectedItemId((prev) => (prev === itemId ? null : itemId));
+                }
+              }}
+              onPointerCancel={() => {
+                setActiveDrag(null);
+                setHoveredZoneId(null);
+                pointerStartPosRef.current = null;
+              }}
+              className={`min-w-[104px] sm:min-w-[124px] min-h-[104px] rounded-3xl px-4 py-3 border-4 shadow-sm flex flex-col items-center justify-center gap-1.5 transition cursor-grab active:cursor-grabbing ${
+                isBeingDragged
+                  ? 'opacity-45 scale-95 border-amber-400 bg-amber-50'
+                  : isSelected
+                    ? 'bg-amber-50 border-amber-500 ring-4 ring-amber-200 scale-105'
+                    : isCardSpotlighted
+                      ? 'bg-amber-50 border-amber-400 ring-4 ring-amber-400 animate-pulse shadow-xl'
                       : 'bg-white border-emerald-300 hover:border-emerald-500'
-                }`}
-              >
-                {item.spritePath ? (
-                  <img
-                    src={item.spritePath}
-                    alt=""
-                    className={isAge4 ? 'w-16 h-16 object-contain' : 'w-12 h-12 object-contain'}
-                  />
-                ) : (
-                  <span className={isAge4 ? 'text-5xl' : 'text-4xl'} aria-hidden="true">
-                    {item.emoji}
-                  </span>
-                )}
-                {!isAge4 && (
-                  <span className="text-sm font-extrabold text-slate-900 leading-tight">
-                    {item.label}
-                  </span>
-                )}
-              </div>
-            );
+              }`}
+            >
+              {item.spritePath ? (
+                <img
+                  src={item.spritePath}
+                  alt=""
+                  className={isAge4 ? 'w-16 h-16 object-contain' : 'w-12 h-12 object-contain'}
+                />
+              ) : (
+                <span className={isAge4 ? 'text-5xl' : 'text-4xl'} aria-hidden="true">
+                  {item.emoji}
+                </span>
+              )}
+              {!isAge4 && (
+                <span className="text-sm font-extrabold text-slate-900 leading-tight">
+                  {item.label}
+                </span>
+              )}
+            </div>
+          );
           })}
         </div>
       </div>
 
-      {/* Floating Pointer Ghost Card while Dragging */}
       {activeDrag && activeDragVisual && (
         <div
           aria-hidden="true"

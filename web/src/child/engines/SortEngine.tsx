@@ -3,7 +3,11 @@ import { motion } from 'motion/react';
 import type { AgeYears, LanguageTag, PackScene, SortSpec } from '../../types/contracts';
 import { soundSynth } from '../../lib/soundSynth';
 import { voicePlayer } from '../../lib/voicePlayer';
-import { describeBucketVisual, describeItemVisual } from '../curriculumMeta';
+import {
+  describeBucketVisual,
+  describeItemVisual,
+  type ChildMistakeReaction,
+} from '../curriculumMeta';
 import { HandHintOverlay } from '../HandHintOverlay';
 
 export interface SortEngineProps {
@@ -12,9 +16,12 @@ export interface SortEngineProps {
   ageYears?: AgeYears;
   languageTag?: LanguageTag;
   disabled?: boolean;
-  onGentleRetry: (cue: string) => void;
+  onChildReaction?: (reaction: ChildMistakeReaction) => void;
+  onGentleRetry?: (cue: string) => void;
   onComplete: () => void;
 }
+
+const BASKET_HITBOX_PADDING_PX = 34;
 
 export const SortEngine: React.FC<SortEngineProps> = ({
   scene,
@@ -22,6 +29,7 @@ export const SortEngine: React.FC<SortEngineProps> = ({
   ageYears = 5,
   languageTag = 'en-IN',
   disabled = false,
+  onChildReaction,
   onGentleRetry,
   onComplete,
 }) => {
@@ -74,10 +82,10 @@ export const SortEngine: React.FC<SortEngineProps> = ({
       if (!el) continue;
       const rect = el.getBoundingClientRect();
       if (
-        clientX >= rect.left - 14 &&
-        clientX <= rect.right + 14 &&
-        clientY >= rect.top - 14 &&
-        clientY <= rect.bottom + 14
+        clientX >= rect.left - BASKET_HITBOX_PADDING_PX &&
+        clientX <= rect.right + BASKET_HITBOX_PADDING_PX &&
+        clientY >= rect.top - BASKET_HITBOX_PADDING_PX &&
+        clientY <= rect.bottom + BASKET_HITBOX_PADDING_PX
       ) {
         return bucketId;
       }
@@ -85,35 +93,70 @@ export const SortEngine: React.FC<SortEngineProps> = ({
     return null;
   };
 
-  const trySortIntoBucket = (itemId: string, bucketId: string) => {
+  const trySortIntoBucket = async (itemId: string, bucketId: string) => {
     if (disabled || completed) return;
     const correctBucket = spec.item_bucket_map[itemId];
     const bucketMeta = describeBucketVisual(bucketId, languageTag);
 
     if (correctBucket === bucketId) {
       navigator.vibrate?.(20);
-      soundSynth.playSuccess();
-      void voicePlayer.speak({ text: bucketMeta.spokenWord, languageTag });
-
       const next = { ...sortedItems, [itemId]: bucketId };
+      const countIdx = Object.keys(next).length - 1;
+      soundSynth.playCountNote(countIdx);
+
       setSortedItems(next);
       setSelectedItem(null);
 
-      if (allItems.every((id) => Boolean(next[id]))) {
+      const allSorted = allItems.every((id) => Boolean(next[id]));
+      if (allSorted) {
         setCompleted(true);
-        window.setTimeout(() => {
-          onComplete();
-        }, 600);
+        const speakDone = voicePlayer.speak({
+          text: bucketMeta.spokenWord,
+          languageTag,
+          priority: 'word',
+          interrupt: true,
+        });
+        await Promise.race([
+          speakDone,
+          new Promise<void>((resolve) => window.setTimeout(resolve, 850)),
+        ]);
+        onComplete();
+      } else {
+        void voicePlayer.speak({
+          text: bucketMeta.spokenWord,
+          languageTag,
+          priority: 'word',
+          interrupt: true,
+        });
       }
     } else {
       navigator.vibrate?.(15);
-      setRetryCount((c) => c + 1);
+      const attempt = retryCount + 1;
+      setRetryCount(attempt);
       soundSynth.playGentleRetry();
-      onGentleRetry('');
+
+      const itemVis = describeItemVisual(itemId, themeId, languageTag);
+      const correctBucketVis = describeBucketVisual(correctBucket, languageTag);
+      if (onChildReaction) {
+        onChildReaction({
+          kind: 'wrong_bucket',
+          attempt,
+          touchedWord: itemVis.spokenWord,
+          expectedWord: correctBucketVis.spokenWord,
+        });
+      } else {
+        onGentleRetry?.('');
+      }
     }
   };
 
   const remainingItems = allItems.filter((id) => !sortedItems[id]);
+  const activeHintItemId = selectedItem ?? dragging?.item ?? remainingItems[0] ?? null;
+  const spotlightBucketId =
+    retryCount >= 2 && activeHintItemId && !completed
+      ? spec.item_bucket_map[activeHintItemId]
+      : null;
+
   const dragVisual = dragging
     ? describeItemVisual(dragging.item, themeId, languageTag)
     : null;
@@ -135,7 +178,9 @@ export const SortEngine: React.FC<SortEngineProps> = ({
         {spec.buckets.map((bucketId) => {
           const bMeta = describeBucketVisual(bucketId, languageTag);
           const itemsInBucket = allItems.filter((id) => sortedItems[id] === bucketId);
-          const isReadyTarget = hoveredBucket === bucketId || Boolean(selectedItem);
+          const isHovered = hoveredBucket === bucketId;
+          const isSpotlighted = spotlightBucketId === bucketId;
+          const isReadyTarget = isHovered || Boolean(selectedItem);
 
           return (
             <motion.div
@@ -144,25 +189,43 @@ export const SortEngine: React.FC<SortEngineProps> = ({
                 bucketRefs.current[bucketId] = el;
               }}
               data-testid={`sort-basket-${bucketId}`}
-              animate={{ scale: hoveredBucket === bucketId ? 1.03 : 1 }}
-              transition={{ type: 'spring', stiffness: 320, damping: 22 }}
+              data-spotlight={isSpotlighted ? 'true' : undefined}
+              animate={
+                isHovered
+                  ? { scale: 1.07, y: -6 }
+                  : isSpotlighted
+                    ? { scale: [1, 1.04, 1], y: 0 }
+                    : { scale: 1, y: 0 }
+              }
+              transition={
+                isSpotlighted && !isHovered
+                  ? { duration: 1.0, repeat: Infinity, ease: 'easeInOut' }
+                  : { type: 'spring', stiffness: 340, damping: 18 }
+              }
               onClick={() => {
                 if (selectedItem) {
-                  trySortIntoBucket(selectedItem, bucketId);
+                  void trySortIntoBucket(selectedItem, bucketId);
                 } else {
                   soundSynth.playTap();
-                  void voicePlayer.speak({ text: bMeta.spokenWord, languageTag });
+                  void voicePlayer.speak({
+                    text: bMeta.spokenWord,
+                    languageTag,
+                    priority: 'word',
+                  });
                 }
               }}
               className={`min-h-[156px] rounded-3xl p-4 border-4 shadow-sm flex flex-col items-center justify-between transition cursor-pointer ${
-                isReadyTarget ? 'ring-4 ring-amber-200/80' : ''
+                isSpotlighted
+                  ? 'ring-4 ring-amber-400 animate-pulse shadow-xl'
+                  : isReadyTarget
+                    ? 'ring-4 ring-amber-200/80'
+                    : ''
               }`}
               style={{
                 backgroundColor: bMeta.bgTint,
-                borderColor: bMeta.borderHex,
+                borderColor: isSpotlighted ? '#FFB300' : bMeta.borderHex,
               }}
             >
-              {/* Huge Basket Icon + 1-Word Localized Label (Age 5-6 ONLY) */}
               <div className="flex flex-col items-center">
                 <span className={isAge4 ? 'text-5xl' : 'text-4xl'} aria-hidden="true">
                   {bMeta.emoji}
@@ -177,7 +240,6 @@ export const SortEngine: React.FC<SortEngineProps> = ({
                 )}
               </div>
 
-              {/* Collected Items Inside Basket */}
               <div className="mt-2 w-full min-h-[56px] rounded-2xl bg-white/85 border border-white p-2 flex flex-wrap items-center justify-center gap-2">
                 {itemsInBucket.map((itemId) => {
                   const vis = describeItemVisual(itemId, themeId, languageTag);
@@ -204,7 +266,7 @@ export const SortEngine: React.FC<SortEngineProps> = ({
         })}
       </div>
 
-      {/* Unsorted Picture Items Tray (Zero Multi-Word Instruction Banners!) */}
+      {/* Unsorted Picture Items Tray */}
       <div className="bg-white/95 rounded-3xl border-2 border-slate-200 p-4">
         <div className="flex flex-wrap items-center justify-center gap-3.5 min-h-[88px]">
           {remainingItems.map((itemId) => {
@@ -226,7 +288,11 @@ export const SortEngine: React.FC<SortEngineProps> = ({
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     soundSynth.playTap();
-                    void voicePlayer.speak({ text: vis.spokenWord, languageTag });
+                    void voicePlayer.speak({
+                      text: vis.spokenWord,
+                      languageTag,
+                      priority: 'word',
+                    });
                     setSelectedItem((prev) => (prev === itemId ? null : itemId));
                   }
                 }}
@@ -257,10 +323,14 @@ export const SortEngine: React.FC<SortEngineProps> = ({
                   startPointRef.current = null;
 
                   if (targetBucket) {
-                    trySortIntoBucket(itemId, targetBucket);
+                    void trySortIntoBucket(itemId, targetBucket);
                   } else if (dist < 14) {
                     soundSynth.playTap();
-                    void voicePlayer.speak({ text: vis.spokenWord, languageTag });
+                    void voicePlayer.speak({
+                      text: vis.spokenWord,
+                      languageTag,
+                      priority: 'word',
+                    });
                     setSelectedItem((prev) => (prev === itemId ? null : itemId));
                   }
                 }}
@@ -299,7 +369,6 @@ export const SortEngine: React.FC<SortEngineProps> = ({
         </div>
       </div>
 
-      {/* Floating Item Under Finger */}
       {dragging && dragVisual && (
         <div
           aria-hidden="true"

@@ -496,11 +496,14 @@ def test_plan_daily_pack_approved_weaves_concepts_and_template_slots() -> None:
     assert gate_result.pack_verdict.verdict == Verdict.APPROVED
     assert pack.parent_agent_verdict == Verdict.APPROVED
     assert set(pack.modules_used).issubset(set(child.enabled_modules))
-    for scene in pack.scenes:
+    for s_idx, scene in enumerate(pack.scenes):
         assert scene.max_sec <= 90
         assert card.card_id in scene.concept_card_ids
         assert scene.mama_prompt_template is not None
-        assert "{{CHILD_NAME}}" in scene.mama_prompt_template
+        if s_idx == 0:
+            assert "{{CHILD_NAME}}" in scene.mama_prompt_template
+        else:
+            assert "{{CHILD_NAME}}" not in scene.mama_prompt_template
         assert child.display_name not in scene.mama_prompt
         assert child.display_name not in scene.mama_prompt_template
 

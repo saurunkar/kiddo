@@ -1,7 +1,8 @@
 /**
  * WebAudio harmonic additive synthesizer ported from element-friends SoundSynth.kt.
- * Produces warm, calm tactile cues, celebratory bell triads, and a 9.6s pentatonic
- * soft-wrap lullaby with zero external audio dependencies and zero scary buzzers.
+ * Produces warm, calm tactile cues, musical marimba counting notes, Mama giggles,
+ * magical sparkles, celebratory bell triads, and a 9.6s pentatonic soft-wrap lullaby
+ * with zero external audio dependencies and zero scary buzzers.
  */
 
 type AudioContextCtor = typeof AudioContext;
@@ -17,10 +18,24 @@ function resolveAudioContextCtor(): AudioContextCtor | null {
   return g.AudioContext ?? g.webkitAudioContext ?? null;
 }
 
+const COUNT_MARIMBA_SCALE_HZ: readonly number[] = [
+  523.25, // C5
+  587.33, // D5
+  659.25, // E5
+  783.99, // G5
+  880.0, // A5
+  1046.5, // C6
+  1174.66, // D6
+  1318.51, // E6
+];
+
 export interface SoundSynthService {
   readonly isMuted: boolean;
   toggleMute(): boolean;
   playTap(): void;
+  playCountNote(stepIndex: number): void;
+  playGiggle(): void;
+  playMagicSparkle(): void;
   playSuccess(): void;
   playGentleRetry(): void;
   startSoftWrapLullaby(): void;
@@ -120,6 +135,89 @@ class SoundSynthImpl implements SoundSynthService {
           : Math.exp(-(progress - 0.15) * 10.0);
       const harmonic = Math.sin(phase) + 0.22 * Math.sin(phase * 2);
       return harmonic * env * 0.28;
+    });
+  }
+
+  /**
+   * Rising pentatonic/major marimba chime (C5, D5, E5, G5, A5, C6, D6, E6)
+   * so counting, sorting, and tracing milestones sing musically.
+   */
+  public playCountNote(stepIndex: number): void {
+    if (this.muted) {
+      return;
+    }
+    const safeIdx = Number.isFinite(stepIndex)
+      ? Math.min(COUNT_MARIMBA_SCALE_HZ.length - 1, Math.max(0, Math.floor(stepIndex)))
+      : 0;
+    const freq = COUNT_MARIMBA_SCALE_HZ[safeIdx];
+
+    this.playSynthesizedBuffer(0.24, (t) => {
+      const attack = 0.008;
+      const env = t < attack ? t / attack : Math.exp(-(t - attack) * 11.5);
+      // Warm woody marimba fundamental + 2nd + 4th mallet overtone
+      const wave =
+        Math.sin(2 * Math.PI * freq * t) +
+        0.24 * Math.sin(2 * Math.PI * freq * 2 * t) * Math.exp(-t * 16.0) +
+        0.34 * Math.sin(2 * Math.PI * freq * 4 * t) * Math.exp(-t * 28.0);
+      return wave * env * 0.3;
+    });
+  }
+
+  /**
+   * Playful 3-note bubbly chirp when poking/tickling Mama's avatar.
+   */
+  public playGiggle(): void {
+    if (this.muted) {
+      return;
+    }
+    const ctx = this.ensureContext();
+    const sr = ctx?.sampleRate ?? 22050;
+    const chirps = [
+      { start: 0.0, baseHz: 430, sweepHz: 240, dur: 0.09 },
+      { start: 0.095, baseHz: 495, sweepHz: 260, dur: 0.09 },
+      { start: 0.19, baseHz: 560, sweepHz: 310, dur: 0.12 },
+    ];
+    const phases = [0, 0, 0];
+
+    this.playSynthesizedBuffer(0.34, (t) => {
+      let out = 0;
+      for (let i = 0; i < chirps.length; i++) {
+        const c = chirps[i];
+        if (t < c.start || t > c.start + c.dur) continue;
+        const localProgress = (t - c.start) / c.dur;
+        const freq = c.baseHz + Math.sin(localProgress * Math.PI * 0.85) * c.sweepHz;
+        phases[i] += (2 * Math.PI * freq) / sr;
+        const env = Math.sin(localProgress * Math.PI);
+        out += (Math.sin(phases[i]) + 0.2 * Math.sin(phases[i] * 2)) * env * 0.24;
+      }
+      return out;
+    });
+  }
+
+  /**
+   * Warm shimmering harp/celesta arpeggio for Cause-Effect magic & High-Five celebration.
+   */
+  public playMagicSparkle(): void {
+    if (this.muted) {
+      return;
+    }
+    const notes = [523.25, 659.25, 783.99, 987.77, 1174.66, 1567.98]; // Cmaj9 sparkle
+    this.playSynthesizedBuffer(0.68, (t) => {
+      let signal = 0;
+      for (let i = 0; i < notes.length; i++) {
+        const start = i * 0.062;
+        if (t < start) continue;
+        const dt = t - start;
+        const attack = 0.006;
+        const env = dt < attack ? dt / attack : Math.exp(-(dt - attack) * 7.2);
+        const f = notes[i];
+        const partial =
+          Math.sin(2 * Math.PI * f * dt) +
+          0.28 * Math.sin(2 * Math.PI * f * 2 * dt) * Math.exp(-dt * 12.0) +
+          0.12 * Math.sin(2 * Math.PI * f * 3 * dt) * Math.exp(-dt * 18.0);
+        signal += partial * env * 0.17;
+      }
+      return signal;
     });
   }
 

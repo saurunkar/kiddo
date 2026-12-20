@@ -4,7 +4,11 @@ import { Check } from 'lucide-react';
 import type { AgeYears, LanguageTag, PackScene, TapSpec } from '../../types/contracts';
 import { soundSynth } from '../../lib/soundSynth';
 import { voicePlayer } from '../../lib/voicePlayer';
-import { describeItemVisual, formatNumeralsForLang } from '../curriculumMeta';
+import {
+  describeItemVisual,
+  formatNumeralsForLang,
+  type ChildMistakeReaction,
+} from '../curriculumMeta';
 import { HandHintOverlay } from '../HandHintOverlay';
 
 export interface TapEngineProps {
@@ -13,7 +17,8 @@ export interface TapEngineProps {
   ageYears?: AgeYears;
   languageTag?: LanguageTag;
   disabled?: boolean;
-  onGentleRetry: (cue: string) => void;
+  onChildReaction?: (reaction: ChildMistakeReaction) => void;
+  onGentleRetry?: (cue: string) => void;
   onComplete: () => void;
 }
 
@@ -32,6 +37,7 @@ export const TapEngine: React.FC<TapEngineProps> = ({
   ageYears = 5,
   languageTag = 'en-IN',
   disabled = false,
+  onChildReaction,
   onGentleRetry,
   onComplete,
 }) => {
@@ -63,7 +69,7 @@ export const TapEngine: React.FC<TapEngineProps> = ({
 
   const isAge4 = ageYears === 4;
 
-  const handleCardTap = (targetId: string) => {
+  const handleCardTap = async (targetId: string) => {
     if (disabled || completed) return;
     navigator.vibrate?.(20);
     const item = describeItemVisual(targetId, themeId, languageTag);
@@ -71,35 +77,68 @@ export const TapEngine: React.FC<TapEngineProps> = ({
     if (correctSet.has(targetId)) {
       if (tappedCorrect.includes(targetId)) {
         soundSynth.playTap();
-        void voicePlayer.speak({ text: item.spokenWord, languageTag });
+        void voicePlayer.speak({ text: item.spokenWord, languageTag, priority: 'word' });
         return;
       }
+
       const nextTapped = [...tappedCorrect, targetId];
       setTappedCorrect(nextTapped);
-      soundSynth.playSuccess();
+      soundSynth.playCountNote(nextTapped.length - 1);
 
       const spokenCountOrWord =
         spec.correct_target_ids.length > 1
           ? formatNumeralsForLang(nextTapped.length, languageTag)
           : item.spokenWord;
-      void voicePlayer.speak({ text: spokenCountOrWord, languageTag });
 
       const allFound = spec.correct_target_ids.every((id) => nextTapped.includes(id));
       if (allFound) {
         setCompleted(true);
-        window.setTimeout(() => {
-          onComplete();
-        }, 580);
+        const speakDone = voicePlayer.speak({
+          text: spokenCountOrWord,
+          languageTag,
+          priority: 'word',
+          interrupt: true,
+        });
+        await Promise.race([
+          speakDone,
+          new Promise<void>((resolve) => window.setTimeout(resolve, 900)),
+        ]);
+        onComplete();
+      } else {
+        void voicePlayer.speak({
+          text: spokenCountOrWord,
+          languageTag,
+          priority: 'word',
+          interrupt: true,
+        });
       }
     } else {
+      const attempt = retryCount + 1;
       setWobbleTarget(targetId);
-      setRetryCount((c) => c + 1);
+      setRetryCount(attempt);
       soundSynth.playGentleRetry();
-      void voicePlayer.speak({ text: item.spokenWord, languageTag });
-      onGentleRetry('');
+
+      const unfoundCorrectId =
+        spec.correct_target_ids.find((id) => !tappedCorrect.includes(id)) ??
+        spec.correct_target_ids[0];
+      const expectedVis = unfoundCorrectId
+        ? describeItemVisual(unfoundCorrectId, themeId, languageTag)
+        : undefined;
+
+      if (onChildReaction) {
+        onChildReaction({
+          kind: 'wrong_item',
+          attempt,
+          touchedWord: item.spokenWord,
+          expectedWord: expectedVis?.spokenWord,
+        });
+      } else {
+        onGentleRetry?.('');
+      }
+
       window.setTimeout(() => {
         setWobbleTarget((prev) => (prev === targetId ? null : prev));
-      }, 460);
+      }, 480);
     }
   };
 
@@ -109,7 +148,7 @@ export const TapEngine: React.FC<TapEngineProps> = ({
     <div data-testid="tap-engine" className="relative w-full flex flex-col items-center">
       <HandHintOverlay mode="tap" sceneKey={scene.scene_id} retrySignal={retryCount} />
 
-      {/* Visual Counting Dots for Multi-Target Number Grab (Zero Reading Needed) */}
+      {/* Visual Counting Dots for Multi-Target Number Grab */}
       {spec.correct_target_ids.length > 1 && (
         <div
           aria-hidden="true"
@@ -144,6 +183,8 @@ export const TapEngine: React.FC<TapEngineProps> = ({
           const palette = CARD_PALETTES[idx % CARD_PALETTES.length];
           const isMatched = tappedCorrect.includes(targetId);
           const isWobbling = wobbleTarget === targetId;
+          const isSpotlighted =
+            retryCount >= 2 && correctSet.has(targetId) && !isMatched && !completed;
           const tapOrder = tappedCorrect.indexOf(targetId) + 1;
 
           return (
@@ -153,22 +194,31 @@ export const TapEngine: React.FC<TapEngineProps> = ({
               disabled={disabled}
               aria-label={item.spokenWord}
               data-testid={`tap-card-${targetId}`}
+              data-spotlight={isSpotlighted ? 'true' : undefined}
               initial={{ opacity: 0, scale: 0.9 }}
               animate={
                 isWobbling
-                  ? { x: [0, -8, 8, -5, 5, 0], scale: 1, opacity: 1 }
+                  ? { x: [0, -9, 9, -6, 6, 0], scale: 1, opacity: 1 }
                   : isMatched
-                    ? { scale: [1, 1.06, 1], opacity: 1 }
-                    : { scale: 1, opacity: 1 }
+                    ? { scale: [1, 1.07, 1], opacity: 1 }
+                    : isSpotlighted
+                      ? { scale: [1, 1.04, 1], opacity: 1 }
+                      : { scale: 1, opacity: 1 }
               }
-              transition={{ type: 'spring', stiffness: 320, damping: 20 }}
+              transition={
+                isSpotlighted
+                  ? { duration: 1.0, repeat: Infinity, ease: 'easeInOut' }
+                  : { type: 'spring', stiffness: 320, damping: 20 }
+              }
               whileHover={!disabled ? { y: -4, scale: 1.02 } : undefined}
               whileTap={!disabled ? { scale: 0.94 } : undefined}
-              onClick={() => handleCardTap(targetId)}
-              className="relative min-h-[144px] sm:min-h-[164px] rounded-3xl p-4 border-4 shadow-md flex flex-col items-center justify-center text-center transition cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-emerald-400"
+              onClick={() => void handleCardTap(targetId)}
+              className={`relative min-h-[144px] sm:min-h-[164px] rounded-3xl p-4 border-4 shadow-md flex flex-col items-center justify-center text-center transition cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-emerald-400 ${
+                isSpotlighted ? 'ring-4 ring-amber-400 animate-pulse shadow-xl' : ''
+              }`}
               style={{
-                backgroundColor: isMatched ? '#E8F5E9' : '#FFFFFF',
-                borderColor: isMatched ? '#43A047' : palette.border,
+                backgroundColor: isMatched ? '#E8F5E9' : isSpotlighted ? '#FFFDE7' : '#FFFFFF',
+                borderColor: isMatched ? '#43A047' : isSpotlighted ? '#FFB300' : palette.border,
               }}
             >
               {isMatched && (
@@ -181,7 +231,6 @@ export const TapEngine: React.FC<TapEngineProps> = ({
                 </span>
               )}
 
-              {/* Huge Picture Circle */}
               <div
                 className={`${
                   isAge4 ? 'w-24 h-24 sm:w-28 sm:h-28' : 'w-20 h-20 sm:w-22 sm:h-22 mb-2'
@@ -195,16 +244,12 @@ export const TapEngine: React.FC<TapEngineProps> = ({
                     className={isAge4 ? 'w-18 h-18 object-contain' : 'w-14 h-14 object-contain'}
                   />
                 ) : (
-                  <span
-                    className={isAge4 ? 'text-6xl' : 'text-5xl'}
-                    aria-hidden="true"
-                  >
+                  <span className={isAge4 ? 'text-6xl' : 'text-5xl'} aria-hidden="true">
                     {item.emoji}
                   </span>
                 )}
               </div>
 
-              {/* Age 4: ZERO text labels on object cards! Age 5–6: 1-word label strictly in languageTag */}
               {!isAge4 && (
                 <span
                   className="text-base sm:text-lg font-extrabold leading-tight line-clamp-1"

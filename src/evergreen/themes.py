@@ -771,119 +771,212 @@ assert set(THEME_LOCALIZED_VOCAB.keys()) == {t.theme_id for t in THEMES}
 
 _DEVANAGARI_DIGITS = str.maketrans("0123456789", "०१२३४५६७८९")
 
-_GREETINGS: dict[LanguageTag, str] = {
-    LanguageTag.EN_IN: "Hello {name}!",
-    LanguageTag.HI_IN: "नमस्ते {name}!",
-    LanguageTag.MR_IN: "नमस्कार {name}!",
-    LanguageTag.TA_IN: "வணக்கம் {name}!",
-    LanguageTag.TE_IN: "నమస్కారం {name}!",
-    LanguageTag.HINGLISH: "Namaste {name}!",
-    LanguageTag.TINGLISH: "Namaskaram {name}!",
-    LanguageTag.TANGLISH: "Vanakkam {name}!",
-    LanguageTag.MINGLISH: "Namaskar {name}!",
+# Warm, playful, gender-neutral child-directed Scene-1 greetings (used ONLY when scene_idx == 0)
+_SCENE1_GREETINGS: dict[LanguageTag, str] = {
+    LanguageTag.MR_IN: "अरे वा {name}! चल खेळूया!",
+    LanguageTag.HI_IN: "अरे वाह {name}! चलो खेलें!",
+    LanguageTag.TA_IN: "வா {name} கண்ணா! விளையாடலாம்!",
+    LanguageTag.TE_IN: "రా {name} బంగారం! ఆడుకుందాం!",
+    LanguageTag.EN_IN: "Yay {name}! Let's play!",
+    LanguageTag.MINGLISH: "Hey {name}! Chala gammat karuya!",
+    LanguageTag.HINGLISH: "Hey {name}! Chalo masti mein khelein!",
+    LanguageTag.TANGLISH: "Vaa {name} kanna! Jolly-aa vilaiyaadalam!",
+    LanguageTag.TINGLISH: "Raa {name} bangaram! Saradaga aadukundam!",
 }
 
 _ENCOURAGEMENTS: dict[LanguageTag, str] = {
-    LanguageTag.EN_IN: "Wonderful! Let's play gently.",
-    LanguageTag.HI_IN: "शाबाश! प्यार से खेलो।",
-    LanguageTag.MR_IN: "शाब्बास! आनंदाने खेळूया.",
-    LanguageTag.TA_IN: "அருமை! மகிழ்ச்சியாக விளையாடுவோம்.",
-    LanguageTag.TE_IN: "శభాష్! ఆనందంగా ఆడుకుందాం.",
-    LanguageTag.HINGLISH: "Shabash! Pyaar se khelo.",
-    LanguageTag.TINGLISH: "Super! Anandanga aadukundam.",
-    LanguageTag.TANGLISH: "Semma! Anbaaga vilaiyaadalam.",
-    LanguageTag.MINGLISH: "Chhan! Anandane kheluya.",
+    LanguageTag.EN_IN: "Yay! Wonderful job!",
+    LanguageTag.HI_IN: "अरे वाह! बहुत बढ़िया बेटा!",
+    LanguageTag.MR_IN: "अरे वा! शाब्बास बाळा!",
+    LanguageTag.TA_IN: "ஆஹா! அருமை கண்ணா!",
+    LanguageTag.TE_IN: "ఆహా! శభాష్ బంగారం!",
+    LanguageTag.HINGLISH: "Yay! Shabash beta!",
+    LanguageTag.TINGLISH: "Super bangaram! Bale chesavu!",
+    LanguageTag.TANGLISH: "Semma kanna! Super!",
+    LanguageTag.MINGLISH: "Are wa! Ekdam mast bala!",
 }
 
-# Concise 3-to-4 word action templates -> combined with 2-word greeting yields 5-to-6 words!
-_MODULE_ACTIONS: dict[ModuleId, dict[LanguageTag, str]] = {
+# Scene 1 short playful action tail (appended after _SCENE1_GREETINGS when scene_idx == 0)
+_SCENE1_ACTIONS: dict[ModuleId, dict[LanguageTag, str]] = {
     ModuleId.PHONICS_ECHO: {
-        LanguageTag.EN_IN: "Say '{letter}' for {word}.",
-        LanguageTag.HI_IN: "'{letter}' बोलो, जैसे {word}।",
-        LanguageTag.MR_IN: "'{letter}' म्हणा, जसे {word}.",
-        LanguageTag.TA_IN: "'{letter}' சொல்லுங்கள், {word}!",
-        LanguageTag.TE_IN: "'{letter}' చెప్పండి, {word}!",
-        LanguageTag.HINGLISH: "'{letter}' sound bolo, {word}!",
-        LanguageTag.TINGLISH: "'{letter}' sound cheppu, {word}!",
-        LanguageTag.TANGLISH: "'{letter}' sound sollu, {word}!",
-        LanguageTag.MINGLISH: "'{letter}' awaj mhna, {word}!",
+        LanguageTag.EN_IN: "Sing '{letter}' for {word}!",
+        LanguageTag.HI_IN: "मेरे साथ '{letter}' गाओ, {word}!",
+        LanguageTag.MR_IN: "माझ्यासोबत '{letter}' म्हण, {word}!",
+        LanguageTag.TA_IN: "'{letter}' சொல்லு கண்ணா, {word}!",
+        LanguageTag.TE_IN: "'{letter}' చెప్పు బంగారం, {word}!",
+        LanguageTag.HINGLISH: "'{letter}' sing karo, {word}!",
+        LanguageTag.TINGLISH: "'{letter}' cheppu bangaram, {word}!",
+        LanguageTag.TANGLISH: "'{letter}' sollu kanna, {word}!",
+        LanguageTag.MINGLISH: "'{letter}' mhan bala, {word}!",
     },
     ModuleId.NUMBER_GRAB: {
-        LanguageTag.EN_IN: "Tap {count} {motif} gently.",
-        LanguageTag.HI_IN: "{count} {motif} धीरे गिनो।",
-        LanguageTag.MR_IN: "{count} {motif} हळू मोजूया.",
-        LanguageTag.TA_IN: "{count} {motif} மெதுவாக எண்ணுவோம்.",
-        LanguageTag.TE_IN: "{count} {motif} మెల్లగా లెక్కిద్దాం.",
-        LanguageTag.HINGLISH: "Chalo {count} {motif} gino!",
-        LanguageTag.TINGLISH: "Manam {count} {motif} lekkiddam!",
-        LanguageTag.TANGLISH: "Vaanga {count} {motif} ennuvom!",
-        LanguageTag.MINGLISH: "Chala {count} {motif} mojuya!",
+        LanguageTag.EN_IN: "Count {count} happy {motif}!",
+        LanguageTag.HI_IN: "{count} {motif} गिनें बेटा!",
+        LanguageTag.MR_IN: "{count} {motif} मोजूया बाळा!",
+        LanguageTag.TA_IN: "{count} {motif} எண்ணலாமா கண்ணா?",
+        LanguageTag.TE_IN: "{count} {motif} లెక్కిద్దామా బంగారం?",
+        LanguageTag.HINGLISH: "{count} {motif} count karein!",
+        LanguageTag.TINGLISH: "{count} {motif} lekkiddama bangaram?",
+        LanguageTag.TANGLISH: "{count} {motif} ennalama kanna?",
+        LanguageTag.MINGLISH: "{count} {motif} mojuya bala!",
     },
     ModuleId.SORT_CLASSIFY: {
-        LanguageTag.EN_IN: "Sort {b0} and {b1}.",
-        LanguageTag.HI_IN: "{b0} और {b1} चुनो।",
-        LanguageTag.MR_IN: "{b0} आणि {b1} निवडा.",
-        LanguageTag.TA_IN: "{b0}, {b1} பிரித்து வையுங்கள்.",
-        LanguageTag.TE_IN: "{b0}, {b1} వేరు చేయండి.",
-        LanguageTag.HINGLISH: "{b0} aur {b1} chuno!",
-        LanguageTag.TINGLISH: "{b0} mariyu {b1} verucheyyi!",
-        LanguageTag.TANGLISH: "{b0} matrum {b1} pirippom!",
-        LanguageTag.MINGLISH: "{b0} ani {b1} nivda!",
+        LanguageTag.EN_IN: "Pop into {b0} and {b1}!",
+        LanguageTag.HI_IN: "{b0} और {b1} सजाओ बेटा!",
+        LanguageTag.MR_IN: "{b0} आणि {b1} ठेव बाळा!",
+        LanguageTag.TA_IN: "{b0}, {b1} பிரிச்சு வை!",
+        LanguageTag.TE_IN: "{b0}, {b1} వేరు చేయి!",
+        LanguageTag.HINGLISH: "{b0} aur {b1} sajao!",
+        LanguageTag.TINGLISH: "{b0}, {b1} veru cheyyi!",
+        LanguageTag.TANGLISH: "{b0}, {b1} pirichu vai!",
+        LanguageTag.MINGLISH: "{b0} ani {b1} thev!",
     },
     ModuleId.CAUSE_EFFECT: {
-        LanguageTag.EN_IN: "Touch {word} and watch.",
-        LanguageTag.HI_IN: "{word} छूकर जादू देखो।",
-        LanguageTag.MR_IN: "{word} स्पर्श करून पहा.",
-        LanguageTag.TA_IN: "{word} தொட்டுப் பாருங்கள்.",
-        LanguageTag.TE_IN: "{word} తాకి చూడండి.",
-        LanguageTag.HINGLISH: "{word} tap karke dekho!",
-        LanguageTag.TINGLISH: "{word} tap chesi choodu!",
-        LanguageTag.TANGLISH: "{word} tap panni paaru!",
-        LanguageTag.MINGLISH: "{word} tap karun bagha!",
+        LanguageTag.EN_IN: "Touch {word} and look!",
+        LanguageTag.HI_IN: "{word} जोड़कर जादू देखो!",
+        LanguageTag.MR_IN: "{word} जोडून जादू बघ बाळा!",
+        LanguageTag.TA_IN: "{word} தொட்டு அதிசயம் பாரு!",
+        LanguageTag.TE_IN: "{word} తాకి మాయ చూడు!",
+        LanguageTag.HINGLISH: "{word} chhoo kar dekho!",
+        LanguageTag.TINGLISH: "{word} touch chesi choodu!",
+        LanguageTag.TANGLISH: "{word} touch panni paaru!",
+        LanguageTag.MINGLISH: "{word} tap karun gammat bagh!",
     },
     ModuleId.STORY_SEQUENCE: {
-        LanguageTag.EN_IN: "Order the {word} cards.",
-        LanguageTag.HI_IN: "{motif} क्रम से लगाओ।",
-        LanguageTag.MR_IN: "{motif} योग्य क्रमाने लावा.",
-        LanguageTag.TA_IN: "{motif} வரிசையில் அடுக்குங்கள்.",
-        LanguageTag.TE_IN: "{motif} వరుసలో పెట్టండి.",
-        LanguageTag.HINGLISH: "{motif} kram mein lagao!",
-        LanguageTag.TINGLISH: "{motif} varusalo pettu!",
-        LanguageTag.TANGLISH: "{motif} varisaiyil adukku!",
-        LanguageTag.MINGLISH: "{motif} kramane lava!",
+        LanguageTag.EN_IN: "Line up happy {motif}!",
+        LanguageTag.HI_IN: "{motif} बारी-बारी सजाओ बेटा!",
+        LanguageTag.MR_IN: "{motif} एकामागे एक लाव बाळा!",
+        LanguageTag.TA_IN: "{motif} வரிசையா அடுக்கு கண்ணா!",
+        LanguageTag.TE_IN: "{motif} వరుసలో పెట్టు బంగారం!",
+        LanguageTag.HINGLISH: "{motif} line se sajao!",
+        LanguageTag.TINGLISH: "{motif} varusalo pettu bangaram!",
+        LanguageTag.TANGLISH: "{motif} varisaiya adukku kanna!",
+        LanguageTag.MINGLISH: "{motif} ekamage ek laav!",
     },
     ModuleId.PATTERN_MAT: {
-        LanguageTag.EN_IN: "Pick the next {word}.",
-        LanguageTag.HI_IN: "अगला {word} ध्यानसे चुनो।",
-        LanguageTag.MR_IN: "पुढचा {word} अचूक निवडा.",
-        LanguageTag.TA_IN: "அடுத்த {word} தேர்ந்தெடுங்கள்.",
-        LanguageTag.TE_IN: "తర్వాతి {word} ఎంచుకోండి.",
-        LanguageTag.HINGLISH: "Next {word} pick karo!",
-        LanguageTag.TINGLISH: "Tarvata {word} pick cheyyi!",
-        LanguageTag.TANGLISH: "Adutha {word} pick pannu!",
-        LanguageTag.MINGLISH: "Pudhcha {word} nivda!",
+        LanguageTag.EN_IN: "Which {word} comes next?",
+        LanguageTag.HI_IN: "आगे कौनसा {word} आएगा?",
+        LanguageTag.MR_IN: "पुढे कोणता {word} येईल बाळा?",
+        LanguageTag.TA_IN: "அடுத்து எந்த {word} வரும்?",
+        LanguageTag.TE_IN: "తర్వాత ఏ {word} వస్తుంది?",
+        LanguageTag.HINGLISH: "Next kaunsa {word} aayega?",
+        LanguageTag.TINGLISH: "Tarvata ye {word} vastundi?",
+        LanguageTag.TANGLISH: "Aduthu endha {word} varum?",
+        LanguageTag.MINGLISH: "Pudhe konta {word} yeil?",
     },
     ModuleId.HABITS_EMOTION: {
-        LanguageTag.EN_IN: "Care kindly for {motif}.",
-        LanguageTag.HI_IN: "प्यार से {motif} संभालो।",
-        LanguageTag.MR_IN: "आनंदाने {motif} छान जपूया.",
-        LanguageTag.TA_IN: "அன்புடன் {motif} போற்றுவோம்.",
-        LanguageTag.TE_IN: "ప్రేమతో {motif} కాపాడుకుందాం.",
-        LanguageTag.HINGLISH: "Pyaar se {motif} sambhalo!",
-        LanguageTag.TINGLISH: "Premato {motif} kapadukundam!",
-        LanguageTag.TANGLISH: "Anbaaga {motif} kaappom!",
-        LanguageTag.MINGLISH: "Anandane {motif} japuya!",
+        LanguageTag.EN_IN: "Show kind love to {motif}!",
+        LanguageTag.HI_IN: "दुलार से {motif} संभालें!",
+        LanguageTag.MR_IN: "लाडाने {motif} जपूया बाळा!",
+        LanguageTag.TA_IN: "அன்பா {motif} பாத்துக்கலாம் கண்ணா!",
+        LanguageTag.TE_IN: "ప్రేమగా {motif} చూసుకుందాం బంగారం!",
+        LanguageTag.HINGLISH: "Pyaar se {motif} sambhalein!",
+        LanguageTag.TINGLISH: "Premaga {motif} chusukundam bangaram!",
+        LanguageTag.TANGLISH: "Anbaa {motif} paathukalam kanna!",
+        LanguageTag.MINGLISH: "Premane {motif} japuya bala!",
     },
     ModuleId.BOOK_SCAVENGER: {
-        LanguageTag.EN_IN: "Spot {word} in pictures.",
-        LanguageTag.HI_IN: "चित्र में {word} खोजो।",
-        LanguageTag.MR_IN: "चित्रात सुंदर {word} शोधा.",
-        LanguageTag.TA_IN: "படத்தில் {word} தேடுங்கள்.",
-        LanguageTag.TE_IN: "బొమ్మలో {word} వెతకండి.",
-        LanguageTag.HINGLISH: "Picture mein {word} khojo!",
-        LanguageTag.TINGLISH: "Picture lo {word} vetukudam!",
-        LanguageTag.TANGLISH: "Picture-il {word} theduvom!",
-        LanguageTag.MINGLISH: "Chitraat {word} shodha!",
+        LanguageTag.EN_IN: "Peek and spot {word}!",
+        LanguageTag.HI_IN: "ढूँढो बेटा, {word} कहाँ छिपा?",
+        LanguageTag.MR_IN: "बघ बरं, {word} कुठेय बाळा?",
+        LanguageTag.TA_IN: "{word} எங்கே ஒளிஞ்சிருக்கு கண்ணா?",
+        LanguageTag.TE_IN: "{word} ఎక్కడ దాక్కుంది బంగారం?",
+        LanguageTag.HINGLISH: "Dekho {word} kahan chhupa?",
+        LanguageTag.TINGLISH: "{word} ekkadundi choodu bangaram?",
+        LanguageTag.TANGLISH: "{word} enge irukku kanna?",
+        LanguageTag.MINGLISH: "Bagh bara, {word} kuthey?",
+    },
+}
+
+# Scenes 2-6 (`scene_idx >= 1`): playful child-singular invitations WITHOUT repeating greetings or name!
+_FOLLOWUP_ACTIONS: dict[ModuleId, dict[LanguageTag, str]] = {
+    ModuleId.PHONICS_ECHO: {
+        LanguageTag.EN_IN: "Listen gently and sing '{letter}' for {word}!",
+        LanguageTag.HI_IN: "सुनो बेटा, मेरे साथ '{letter}' गाओ, {word}!",
+        LanguageTag.MR_IN: "ऐक बाळा, माझ्यासोबत '{letter}' म्हण, {word}!",
+        LanguageTag.TA_IN: "கேளு கண்ணா, '{letter}' சொல்லு, {word}!",
+        LanguageTag.TE_IN: "విను బంగారం, '{letter}' చెప్పు, {word}!",
+        LanguageTag.HINGLISH: "Suno beta, pyaar se '{letter}' sing karo, {word}!",
+        LanguageTag.TINGLISH: "Vinu bangaram, '{letter}' sound cheppu, {word}!",
+        LanguageTag.TANGLISH: "Kelu kanna, '{letter}' sound sollu, {word}!",
+        LanguageTag.MINGLISH: "Aik bala, '{letter}' awaj mhan, {word}!",
+    },
+    ModuleId.NUMBER_GRAB: {
+        LanguageTag.EN_IN: "Ooh, let's count {count} happy {motif}!",
+        LanguageTag.HI_IN: "आओ बेटा, हँसते-हँसते {count} {motif} गिनें!",
+        LanguageTag.MR_IN: "बघ बरं बाळा, {count} {motif} मोजूया!",
+        LanguageTag.TA_IN: "ஜாலியா {count} {motif} எண்ணலாமா கண்ணா?",
+        LanguageTag.TE_IN: "సరదాగా {count} {motif} లెక్కిద్దామా బంగారం?",
+        LanguageTag.HINGLISH: "Aao beta, {count} happy {motif} count karein!",
+        LanguageTag.TINGLISH: "Raa bangaram, {count} {motif} count cheddam!",
+        LanguageTag.TANGLISH: "Vaa kanna, {count} {motif} count pannalam!",
+        LanguageTag.MINGLISH: "Bagh bara bala, {count} {motif} mojuya!",
+    },
+    ModuleId.SORT_CLASSIFY: {
+        LanguageTag.EN_IN: "Let's pop each into {b0} or {b1}!",
+        LanguageTag.HI_IN: "आओ बेटा, {b0} और {b1} सजाएँ!",
+        LanguageTag.MR_IN: "{b0} आणि {b1} टोपलीत ठेव बाळा!",
+        LanguageTag.TA_IN: "{b0}, {b1} கூடையில பிரிச்சு வை கண்ணா!",
+        LanguageTag.TE_IN: "{b0}, {b1} బుట్టలో వేరు చేయి బంగారం!",
+        LanguageTag.HINGLISH: "Aao beta, {b0} aur {b1} sajao!",
+        LanguageTag.TINGLISH: "{b0} mariyu {b1} basket lo pettu bangaram!",
+        LanguageTag.TANGLISH: "{b0} matrum {b1} basket-la vai kanna!",
+        LanguageTag.MINGLISH: "{b0} ani {b1} basket madhye thev bala!",
+    },
+    ModuleId.CAUSE_EFFECT: {
+        LanguageTag.EN_IN: "Ooh, gently touch {word} and look!",
+        LanguageTag.HI_IN: "वाह बेटा, {word} जोड़कर जादू देखो!",
+        LanguageTag.MR_IN: "अरे गम्मत! {word} जोडून जादू बघ बाळा!",
+        LanguageTag.TA_IN: "ஆஹா கண்ணா, {word} தொட்டு அதிசயம் பாரு!",
+        LanguageTag.TE_IN: "ఆహా బంగారం, {word} తాకి మాయ చూడు!",
+        LanguageTag.HINGLISH: "Wah beta, {word} touch karke magic dekho!",
+        LanguageTag.TINGLISH: "Aaha bangaram, {word} touch chesi magic choodu!",
+        LanguageTag.TANGLISH: "Aaha kanna, {word} touch panni magic paaru!",
+        LanguageTag.MINGLISH: "Are gammat! {word} tap karun jadu bagh!",
+    },
+    ModuleId.STORY_SEQUENCE: {
+        LanguageTag.EN_IN: "Let's gently line up our {motif}!",
+        LanguageTag.HI_IN: "आओ बेटा, {motif} बारी-बारी से सजाएँ!",
+        LanguageTag.MR_IN: "चल बाळा, {motif} एकामागे एक लावूया!",
+        LanguageTag.TA_IN: "வா கண்ணா, {motif} வரிசையா அடுக்கலாம்!",
+        LanguageTag.TE_IN: "రా బంగారం, {motif} వరుసలో పెడదాం!",
+        LanguageTag.HINGLISH: "Aao beta, {motif} line se sajayein!",
+        LanguageTag.TINGLISH: "Raa bangaram, {motif} varusalo pedadam!",
+        LanguageTag.TANGLISH: "Vaa kanna, {motif} varisaiya adukkalam!",
+        LanguageTag.MINGLISH: "Chal bala, {motif} ekamage ek lavuya!",
+    },
+    ModuleId.PATTERN_MAT: {
+        LanguageTag.EN_IN: "Curious friend, which {word} comes next?",
+        LanguageTag.HI_IN: "बताओ बेटा, आगे कौनसा {word} आएगा?",
+        LanguageTag.MR_IN: "सांग बरं बाळा, पुढे कोणता {word} येईल?",
+        LanguageTag.TA_IN: "சொல்லு கண்ணா, அடுத்து எந்த {word} வரும்?",
+        LanguageTag.TE_IN: "చెప్పు బంగారం, తర్వాత ఏ {word} వస్తుంది?",
+        LanguageTag.HINGLISH: "Batao beta, next kaunsa {word} aayega?",
+        LanguageTag.TINGLISH: "Cheppu bangaram, tarvata ye {word} vastundi?",
+        LanguageTag.TANGLISH: "Sollu kanna, aduthu endha {word} varum?",
+        LanguageTag.MINGLISH: "Sang bara bala, pudhe konta {word} yeil?",
+    },
+    ModuleId.HABITS_EMOTION: {
+        LanguageTag.EN_IN: "Let's show kind gentle care to {motif}!",
+        LanguageTag.HI_IN: "प्यारे बेटा, दुलार से {motif} संभालें!",
+        LanguageTag.MR_IN: "किती छान! लाडाने {motif} जपूया बाळा!",
+        LanguageTag.TA_IN: "செல்லம் கண்ணா, அன்பா {motif} பாத்துக்கலாம்!",
+        LanguageTag.TE_IN: "చిన్నారి బంగారం, ప్రేమగా {motif} చూసుకుందాం!",
+        LanguageTag.HINGLISH: "Aao beta, pyaar se {motif} sambhalein!",
+        LanguageTag.TINGLISH: "Chinnari bangaram, premaga {motif} chusukundam!",
+        LanguageTag.TANGLISH: "Chellam kanna, anbaa {motif} paathukalam!",
+        LanguageTag.MINGLISH: "Kiti chhan! Premane {motif} japuya bala!",
+    },
+    ModuleId.BOOK_SCAVENGER: {
+        LanguageTag.EN_IN: "Peek closely, let's spot the {word}!",
+        LanguageTag.HI_IN: "झाँको बेटा, चित्र में {word} कहाँ छिपा?",
+        LanguageTag.MR_IN: "शोध बरं बाळा, चित्रात {word} कुठेय?",
+        LanguageTag.TA_IN: "பாரு கண்ணா, படத்துல {word} எங்கே இருக்கு?",
+        LanguageTag.TE_IN: "చూడు బంగారం, బొమ్మలో {word} ఎక్కడుంది?",
+        LanguageTag.HINGLISH: "Peek karo beta, {word} kahan chhupa hai?",
+        LanguageTag.TINGLISH: "Choodu bangaram, picture lo {word} ekkadundi?",
+        LanguageTag.TANGLISH: "Paaru kanna, picture-la {word} enge irukku?",
+        LanguageTag.MINGLISH: "Shodh bara bala, picture madhye {word} kuthey?",
     },
 }
 
@@ -896,8 +989,8 @@ def _format_count(count: int, lang: LanguageTag) -> str:
 
 
 def greeting_for(language: LanguageTag, child_token: str = "{{CHILD_NAME}}") -> str:
-    """Return a warm child-safe greeting for any supported LanguageTag."""
-    return _GREETINGS[language].format(name=child_token)
+    """Return a warm, playful Scene-1 child greeting for any supported LanguageTag."""
+    return _SCENE1_GREETINGS[language].format(name=child_token)
 
 
 def encouragement_for(language: LanguageTag) -> str:
@@ -910,9 +1003,15 @@ def build_localized_prompts(
     theme: ThemeSpec,
     *,
     count: int = 3,
+    scene_idx: int = 0,
     child_token: str = "{{CHILD_NAME}}",
 ) -> dict[str, str]:
-    """Build concise (4-8 word), 100% language-pure Mama prompt templates for all 9 languages."""
+    """Build playful, child-directed, 100% language-pure Mama prompts across all 9 languages.
+
+    Scene 1 (`scene_idx == 0`) greets warmly with `child_token`.
+    Scenes 2-6 (`scene_idx >= 1`) jump straight into playful child-singular invitations
+    without repeating formal greetings or the child's name.
+    """
     prompts: dict[str, str] = {}
     theme_vocab_map = THEME_LOCALIZED_VOCAB.get(
         theme.theme_id,
@@ -920,14 +1019,18 @@ def build_localized_prompts(
     )
     for lang in LanguageTag:
         vocab = theme_vocab_map[lang]
-        action = _MODULE_ACTIONS[module][lang].format(
-            letter=vocab.letter,
-            word=vocab.word,
-            count=_format_count(count, lang),
-            motif=vocab.motif,
-            b0=vocab.b0,
-            b1=vocab.b1,
-        )
-        text = f"{greeting_for(lang, child_token)} {action}"
+        fmt_kwargs = {
+            "letter": vocab.letter,
+            "word": vocab.word,
+            "count": _format_count(count, lang),
+            "motif": vocab.motif,
+            "b0": vocab.b0,
+            "b1": vocab.b1,
+        }
+        if scene_idx == 0:
+            action = _SCENE1_ACTIONS[module][lang].format(**fmt_kwargs)
+            text = f"{greeting_for(lang, child_token)} {action}"
+        else:
+            text = _FOLLOWUP_ACTIONS[module][lang].format(**fmt_kwargs)
         prompts[lang.value] = text[:500]
     return prompts

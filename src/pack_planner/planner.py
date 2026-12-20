@@ -75,14 +75,14 @@ def _default_evergreen_fallback(
     age_cap = AGE_MAX_SCENE_SEC[safe_age]
     scene_sec = min(age_cap, 60 if safe_age == 4 else 90)
     theme = THEMES[((max(1, day_index) - 1) // 7) % len(THEMES)]
-    loc_s1 = build_localized_prompts(ModuleId.PHONICS_ECHO, theme, count=3)
-    loc_s2 = build_localized_prompts(ModuleId.NUMBER_GRAB, theme, count=3)
+    loc_s1 = build_localized_prompts(ModuleId.PHONICS_ECHO, theme, count=3, scene_idx=0)
+    loc_s2 = build_localized_prompts(ModuleId.NUMBER_GRAB, theme, count=3, scene_idx=1)
     scenes = [
         PackScene(
             scene_id=f"evg_d{day_index}_s1",
             module=ModuleId.PHONICS_ECHO,
             interaction=InteractionType.VOICE_TURN,
-            mama_prompt="Hello friend! Say 'M' for mango.",
+            mama_prompt="Yay friend! Let's play! Sing 'M' for mango!",
             mama_prompt_template=loc_s1[LanguageTag.EN_IN.value],
             localized_prompts=loc_s1,
             max_sec=scene_sec,
@@ -100,7 +100,7 @@ def _default_evergreen_fallback(
             scene_id=f"evg_d{day_index}_s2",
             module=ModuleId.NUMBER_GRAB,
             interaction=InteractionType.TAP,
-            mama_prompt="Hello friend! Tap 3 mangoes gently.",
+            mama_prompt=loc_s2[LanguageTag.EN_IN.value],
             mama_prompt_template=loc_s2[LanguageTag.EN_IN.value],
             localized_prompts=loc_s2,
             max_sec=scene_sec,
@@ -217,7 +217,7 @@ def _build_deterministic_pack(
         obj = objects[idx % len(objects)]
         phonics = phonics_cues[idx % len(phonics_cues)]
         interaction = _MODULE_INTERACTION[module]
-        localized = build_localized_prompts(module, theme, count=(idx + 2))
+        localized = build_localized_prompts(module, theme, count=(idx + 2), scene_idx=idx)
         template = localized[LanguageTag.EN_IN.value]
         plain = template.replace("{{CHILD_NAME}}", "friend")
 

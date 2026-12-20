@@ -3,7 +3,11 @@ import { Check, Eraser, Sparkles } from 'lucide-react';
 import type { AgeYears, LanguageTag, PackScene, TraceSpec } from '../../types/contracts';
 import { soundSynth } from '../../lib/soundSynth';
 import { voicePlayer } from '../../lib/voicePlayer';
-import { formatGlyphForLang, LANGUAGE_META } from '../curriculumMeta';
+import {
+  formatGlyphForLang,
+  LANGUAGE_META,
+  type ChildMistakeReaction,
+} from '../curriculumMeta';
 import { HandHintOverlay } from '../HandHintOverlay';
 
 export interface TraceCanvasEngineProps {
@@ -11,7 +15,8 @@ export interface TraceCanvasEngineProps {
   ageYears?: AgeYears;
   languageTag?: LanguageTag;
   disabled?: boolean;
-  onGentleRetry: (cue: string) => void;
+  onChildReaction?: (reaction: ChildMistakeReaction) => void;
+  onGentleRetry?: (cue: string) => void;
   onComplete: () => void;
 }
 
@@ -31,6 +36,12 @@ interface SparkleParticle {
 }
 
 const SPARKLE_COLORS = ['#FFB300', '#4ECDC4', '#EC407A', '#66BB6A', '#42A5F5'];
+const INDIC_SCRIPT_TAGS: ReadonlySet<LanguageTag> = new Set([
+  'mr-IN',
+  'hi-IN',
+  'ta-IN',
+  'te-IN',
+]);
 
 function parseSvgStrokes(pathSvg: string): { polylines: Point2D[][]; waypoints: Point2D[] } {
   const tokens = pathSvg.match(/[MLC]|-?\d+(?:\.\d+)?/gi) ?? [];
@@ -134,6 +145,7 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
   ageYears = 5,
   languageTag = 'en-IN',
   disabled = false,
+  onChildReaction,
   onGentleRetry,
   onComplete,
 }) => {
@@ -154,6 +166,7 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
     () => formatGlyphForLang(spec.glyph, languageTag),
     [spec.glyph, languageTag],
   );
+  const showIndicWatermark = INDIC_SCRIPT_TAGS.has(languageTag) || displayGlyph !== spec.glyph;
   const langMeta = LANGUAGE_META[languageTag] ?? LANGUAGE_META['en-IN'];
   const isAge4 = ageYears === 4;
 
@@ -163,6 +176,12 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
   const coveredSetRef = useRef<Set<number>>(new Set());
   const sparklesRef = useRef<SparkleParticle[]>([]);
   const completedRef = useRef<boolean>(false);
+
+  // Multi-stroke tracking refs (lifting finger between strokes NEVER fires false error!)
+  const strokeMinDistRef = useRef<number>(Infinity);
+  const strokeAddedWaypointsRef = useRef<number>(0);
+  const offPathStrokeCountRef = useRef<number>(0);
+  const lastMilestoneRef = useRef<number>(0);
 
   const [coveragePct, setCoveragePct] = useState(0);
   const [retryCount, setRetryCount] = useState(0);
@@ -197,6 +216,10 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
     coveredSetRef.current = new Set();
     sparklesRef.current = [];
     completedRef.current = false;
+    strokeMinDistRef.current = Infinity;
+    strokeAddedWaypointsRef.current = 0;
+    offPathStrokeCountRef.current = 0;
+    lastMilestoneRef.current = 0;
     setCoveragePct(0);
     setCompleted(false);
   }, []);
@@ -235,6 +258,17 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
             ctx.moveTo(24, rowY);
             ctx.lineTo(CANVAS_W - 24, rowY);
             ctx.stroke();
+          }
+
+          // Soft centered Indic script watermark so kids see their real script alongside strokes!
+          if (showIndicWatermark && displayGlyph) {
+            ctx.save();
+            ctx.font = '800 132px system-ui, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = 'rgba(251, 140, 0, 0.14)';
+            ctx.fillText(displayGlyph, CANVAS_W / 2, CANVAS_H / 2 + 6);
+            ctx.restore();
           }
 
           ctx.save();
@@ -286,7 +320,7 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
             ctx.save();
             ctx.beginPath();
             ctx.arc(target.x, target.y, pulse + 5, 0, Math.PI * 2);
-            ctx.fillStyle = 'rgba(78, 205, 196, 0.3)';
+            ctx.fillStyle = 'rgba(78, 205, 196, 0.32)';
             ctx.fill();
 
             ctx.beginPath();
@@ -355,7 +389,7 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
 
     rafId = requestAnimationFrame(renderFrame);
     return () => cancelAnimationFrame(rafId);
-  }, [canvasPolylines, canvasWaypoints]);
+  }, [canvasPolylines, canvasWaypoints, displayGlyph, showIndicWatermark]);
 
   const getLocalCanvasPoint = (e: React.PointerEvent<HTMLCanvasElement>): Point2D => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -389,33 +423,50 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
   const evaluateWaypointCoverage = (pt: Point2D) => {
     if (completedRef.current) return;
     const tol = Math.max(28, (spec.tolerance_px ?? 28) * 1.3);
-    let newlyCovered = false;
+    let newlyCovered = 0;
+    let nearestDist = Infinity;
 
     for (let i = 0; i < canvasWaypoints.length; i++) {
-      if (coveredSetRef.current.has(i)) continue;
       const wp = canvasWaypoints[i];
-      if (Math.hypot(pt.x - wp.x, pt.y - wp.y) <= tol) {
+      const d = Math.hypot(pt.x - wp.x, pt.y - wp.y);
+      if (d < nearestDist) {
+        nearestDist = d;
+      }
+      if (!coveredSetRef.current.has(i) && d <= tol) {
         coveredSetRef.current.add(i);
-        newlyCovered = true;
+        newlyCovered += 1;
       }
     }
 
-    if (newlyCovered && canvasWaypoints.length > 0) {
+    if (nearestDist < strokeMinDistRef.current) {
+      strokeMinDistRef.current = nearestDist;
+    }
+
+    if (newlyCovered > 0 && canvasWaypoints.length > 0) {
+      strokeAddedWaypointsRef.current += newlyCovered;
+      offPathStrokeCountRef.current = 0;
+
       const ratio = coveredSetRef.current.size / canvasWaypoints.length;
       const pct = Math.min(100, Math.round(ratio * 100));
       setCoveragePct(pct);
 
+      const milestone = Math.min(5, Math.floor(pct / 20));
+      if (milestone > lastMilestoneRef.current && ratio < 0.8) {
+        lastMilestoneRef.current = milestone;
+        soundSynth.playCountNote(milestone - 1);
+      }
+
       if (ratio >= 0.8 && !completedRef.current) {
         completedRef.current = true;
+        lastMilestoneRef.current = 5;
         setCoveragePct(100);
         setCompleted(true);
         navigator.vibrate?.(25);
-        soundSynth.playSuccess();
-        void voicePlayer.speak({ text: langMeta.praiseWord, languageTag });
-        spawnSparklesAt(pt, 18);
+        soundSynth.playCountNote(4);
+        spawnSparklesAt(pt, 20);
         window.setTimeout(() => {
           onComplete();
-        }, 650);
+        }, 320);
       }
     }
   };
@@ -423,6 +474,7 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
   return (
     <div
       data-testid="trace-canvas-engine"
+      data-indic-watermark={showIndicWatermark ? displayGlyph : undefined}
       className="w-full flex flex-col items-center gap-3 select-none"
     >
       {/* Visual Glyph Badge + Sparkle Progress Meter + Clear Button */}
@@ -431,14 +483,17 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
           type="button"
           onClick={() => {
             soundSynth.playTap();
-            void voicePlayer.speak({ text: displayGlyph, languageTag });
+            void voicePlayer.speak({
+              text: displayGlyph,
+              languageTag,
+              priority: 'word',
+            });
           }}
           className="w-11 h-11 rounded-xl bg-amber-100 border-2 border-amber-300 flex items-center justify-center text-xl font-extrabold text-amber-950 cursor-pointer"
         >
           {displayGlyph}
         </button>
 
-        {/* Visual Sparkle Progress Bar */}
         <div className="flex-1 flex items-center gap-2">
           <div className="flex-1 h-3.5 rounded-full bg-slate-100 border border-slate-200 overflow-hidden">
             <div
@@ -486,6 +541,8 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
             const stroke = [pt];
             activeStrokeRef.current = stroke;
             userStrokesRef.current.push(stroke);
+            strokeMinDistRef.current = Infinity;
+            strokeAddedWaypointsRef.current = 0;
             soundSynth.playTap();
             spawnSparklesAt(pt, 4);
             evaluateWaypointCoverage(pt);
@@ -498,12 +555,34 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
             evaluateWaypointCoverage(pt);
           }}
           onPointerUp={() => {
-            if (!activeStrokeRef.current) return;
+            const finishedStroke = activeStrokeRef.current;
             activeStrokeRef.current = null;
-            if (!completedRef.current && coveragePct < 35) {
-              setRetryCount((c) => c + 1);
-              soundSynth.playGentleRetry();
-              onGentleRetry('');
+            if (!finishedStroke || completedRef.current) return;
+
+            // Multi-stroke friendly: ONLY count as off-path if the child drew >=5 pts
+            // completely >60px away from every waypoint with 0 new waypoints covered!
+            if (
+              finishedStroke.length >= 5 &&
+              strokeAddedWaypointsRef.current === 0 &&
+              strokeMinDistRef.current > 60
+            ) {
+              offPathStrokeCountRef.current += 1;
+              if (offPathStrokeCountRef.current >= 2) {
+                offPathStrokeCountRef.current = 0;
+                const attempt = retryCount + 1;
+                setRetryCount(attempt);
+                soundSynth.playGentleRetry();
+                if (onChildReaction) {
+                  onChildReaction({
+                    kind: 'trace_nudge',
+                    attempt,
+                  });
+                } else {
+                  onGentleRetry?.('');
+                }
+              }
+            } else if (strokeMinDistRef.current <= 60) {
+              offPathStrokeCountRef.current = 0;
             }
           }}
           onPointerCancel={() => {

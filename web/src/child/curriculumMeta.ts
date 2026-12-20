@@ -148,7 +148,7 @@ export const LANGUAGE_META: Record<LanguageTag, LanguageMeta> = {
     pillLabel: 'मराठी',
     mamaName: 'मामा',
     bcp47: 'mr-IN',
-    greetingPrefix: 'नमस्कार',
+    greetingPrefix: 'अरे वा',
     praiseWord: 'शाब्बास',
     seeYouTomorrow: 'उद्या भेटूया!',
     parentsWord: 'पालक',
@@ -163,7 +163,7 @@ export const LANGUAGE_META: Record<LanguageTag, LanguageMeta> = {
     pillLabel: 'Minglish',
     mamaName: 'Mama',
     bcp47: 'mr-IN',
-    greetingPrefix: 'Namaskar',
+    greetingPrefix: 'Hey',
     praiseWord: 'Chhan',
     seeYouTomorrow: 'Udya bhetuya!',
     parentsWord: 'Parents',
@@ -178,7 +178,7 @@ export const LANGUAGE_META: Record<LanguageTag, LanguageMeta> = {
     pillLabel: 'हिन्दी',
     mamaName: 'मामा',
     bcp47: 'hi-IN',
-    greetingPrefix: 'नमस्ते',
+    greetingPrefix: 'अरे वाह',
     praiseWord: 'शाबाश',
     seeYouTomorrow: 'कल मिलेंगे!',
     parentsWord: 'अभिभावक',
@@ -193,7 +193,7 @@ export const LANGUAGE_META: Record<LanguageTag, LanguageMeta> = {
     pillLabel: 'Hinglish',
     mamaName: 'Mama',
     bcp47: 'hi-IN',
-    greetingPrefix: 'Namaste',
+    greetingPrefix: 'Hey',
     praiseWord: 'Shabash',
     seeYouTomorrow: 'Kal milte hain!',
     parentsWord: 'Parents',
@@ -208,7 +208,7 @@ export const LANGUAGE_META: Record<LanguageTag, LanguageMeta> = {
     pillLabel: 'தமிழ்',
     mamaName: 'மாமா',
     bcp47: 'ta-IN',
-    greetingPrefix: 'வணக்கம்',
+    greetingPrefix: 'வா',
     praiseWord: 'அருமை',
     seeYouTomorrow: 'நாளை சந்திப்போம்!',
     parentsWord: 'பெற்றோர்',
@@ -223,7 +223,7 @@ export const LANGUAGE_META: Record<LanguageTag, LanguageMeta> = {
     pillLabel: 'Tanglish',
     mamaName: 'Mama',
     bcp47: 'ta-IN',
-    greetingPrefix: 'Vanakkam',
+    greetingPrefix: 'Vaa',
     praiseWord: 'Semma',
     seeYouTomorrow: 'Naalai sandhippom!',
     parentsWord: 'Parents',
@@ -238,7 +238,7 @@ export const LANGUAGE_META: Record<LanguageTag, LanguageMeta> = {
     pillLabel: 'తెలుగు',
     mamaName: 'మామా',
     bcp47: 'te-IN',
-    greetingPrefix: 'నమస్కారం',
+    greetingPrefix: 'రా',
     praiseWord: 'శభాష్',
     seeYouTomorrow: 'రేపు కలుద్దాం!',
     parentsWord: 'పెద్దలు',
@@ -253,7 +253,7 @@ export const LANGUAGE_META: Record<LanguageTag, LanguageMeta> = {
     pillLabel: 'Tinglish',
     mamaName: 'Mama',
     bcp47: 'te-IN',
-    greetingPrefix: 'Namaskaram',
+    greetingPrefix: 'Raa',
     praiseWord: 'Super',
     seeYouTomorrow: 'Repu kaluddam!',
     parentsWord: 'Parents',
@@ -268,7 +268,7 @@ export const LANGUAGE_META: Record<LanguageTag, LanguageMeta> = {
     pillLabel: 'English',
     mamaName: 'Mama',
     bcp47: 'en-IN',
-    greetingPrefix: 'Hello',
+    greetingPrefix: 'Yay',
     praiseWord: 'Wonderful',
     seeYouTomorrow: 'See you tomorrow!',
     parentsWord: 'Parents',
@@ -1280,4 +1280,357 @@ export function describeBucketVisual(
     borderHex: '#FFB300',
     textHex: '#E65100',
   };
+}
+
+export type ChildMistakeReactionKind =
+  | 'wrong_item'
+  | 'wrong_bucket'
+  | 'wrong_slot'
+  | 'trace_nudge';
+
+export interface ChildMistakeReaction {
+  kind: ChildMistakeReactionKind;
+  attempt: number;
+  touchedWord?: string;
+  expectedWord?: string;
+}
+
+function cleanChildFirstName(rawName: string): string {
+  const cleaned = (rawName ?? '').replace(/[\x00-\x1f\x7f]/g, '').trim();
+  return cleaned.slice(0, 40);
+}
+
+export function buildPlayfulMistakeHint(params: {
+  kind: ChildMistakeReactionKind;
+  languageTag: LanguageTag;
+  attempt: number;
+  touchedWord?: string;
+  expectedWord?: string;
+}): string {
+  const { kind, languageTag, touchedWord, expectedWord } = params;
+  const idx = Math.max(0, (params.attempt || 1) - 1) % 4;
+  const isTrace = kind === 'trace_nudge' || (!touchedWord && !expectedWord);
+  const t = touchedWord ?? '';
+  const e = expectedWord ?? '';
+
+  switch (languageTag) {
+    case 'mr-IN':
+      if (isTrace) {
+        return [
+          'अरे गम्मत! चमकणाऱ्या ठिपक्यावरून बोट फिरव बाळा!',
+          'हळूहळू बाळा! सोनेरी रेषेवर हात फिरवूया!',
+          'हे बघ इथे! या ठिपक्यापासून सुरू करूया बाळा!',
+          'मस्त प्रयत्न बाळा! अजून थोडं पुढे जाऊया!',
+        ][idx];
+      }
+      return [
+        t && e
+          ? `अरे गम्मत! ते तर ${t} आहे — आपण ${e} शोधूया?`
+          : `अरे गम्मत! आपण ${e || t} शोधूया बाळा?`,
+        e
+          ? `जवळ आलास बाळा! बघ बरं ${e} कुठे चमकतोय?`
+          : 'जवळ आलास बाळा! नीट बघ बरं!',
+        'हा बघ इथे! चमकणाऱ्या चित्राला हात लाव बाळा!',
+        e
+          ? `ही-ही! सोप्पं आहे बाळा — ${e} कडे बोट दाखवूया!`
+          : 'ही-ही! या चमकणाऱ्या जागेवर ठेव बाळा!',
+      ][idx];
+
+    case 'minglish':
+      if (isTrace) {
+        return [
+          'Are gammat! Glowing dot varun bot firav baala!',
+          'Haluhalu baala! Golden line follow karuya!',
+          'Ha bagh ithe! Ya dot pasun start karuya baala!',
+          'Mast try baala! Ajun thoda pudhe jauya!',
+        ][idx];
+      }
+      return [
+        t && e
+          ? `Are gammat! Te tar ${t} aahe — aapn ${e} shodhuya?`
+          : `Are gammat! Aapn ${e || t} shodhuya baala?`,
+        e
+          ? `Javal aalas baala! Bagh bara ${e} kuthe chamaktoy?`
+          : 'Javal aalas baala! Neet bagh bara!',
+        'Ha bagh ithe! Glowing card la tap kar baala!',
+        e
+          ? `Hehe! Ekdam soppa baala — ${e} tap karuya!`
+          : 'Hehe! Ya glowing spot var thev baala!',
+      ][idx];
+
+    case 'hi-IN':
+      if (isTrace) {
+        return [
+          'अरे वाह! चमकते बिंदु पर उंगली घुमाओ मुन्ना!',
+          'धीरे-धीरे प्यारे! सुनहरी रेखा पर चलें!',
+          'यह देखो यहां! इस बिंदु से शुरू करें प्यारे!',
+          'बहुत बढ़िया कोशिश प्यारे! थोड़ा और आगे बढ़ें!',
+        ][idx];
+      }
+      return [
+        t && e
+          ? `अरे मज़ा! वह तो ${t} है — आओ ${e} ढूंढें?`
+          : `अरे मज़ा! आओ ${e || t} ढूंढें प्यारे?`,
+        e
+          ? `बिल्कुल पास हो प्यारे! देखो ${e} कहां चमक रहा है?`
+          : 'बिल्कुल पास हो प्यारे! ध्यान से देखो!',
+        'यह देखो यहां! चमकते चित्र को छुओ मुन्ना!',
+        e
+          ? `ही-ही! कितना आसान है — ${e} को पकड़ें?`
+          : 'ही-ही! इस चमकती जगह पर रखें प्यारे!',
+      ][idx];
+
+    case 'hinglish':
+      if (isTrace) {
+        return [
+          'Arre wah! Glowing dot par finger ghumao champ!',
+          'Dheere dheere champ! Golden line follow karein!',
+          'Yeh dekho yahan! Is teal dot se start karein!',
+          'Super try champ! Thoda aur aage chalo!',
+        ][idx];
+      }
+      return [
+        t && e
+          ? `Arre maza! Woh toh ${t} hai — aao ${e} dhoondhein?`
+          : `Arre maza! Aao ${e || t} dhoondhein champ?`,
+        e
+          ? `Bilkul paas ho! Dekho ${e} kahan shine kar raha hai?`
+          : 'Bilkul paas ho champ! Dhyan se dekho!',
+        'Yeh dekho yahan! Glowing picture ko tap karo champ!',
+        e
+          ? `Hehe! Kitna easy hai — ${e} pakdein?`
+          : 'Hehe! Is glowing spot par rakho champ!',
+      ][idx];
+
+    case 'ta-IN':
+      if (isTrace) {
+        return [
+          'அடடே கண்ணா! மின்னும் புள்ளி மேல் விரல் நகர்த்து!',
+          'மெதுவாக செல்லம்! பொன் கோட்டில் வரையலாம்!',
+          'இதோ இங்கே பார்! இங்கிருந்து தொடங்கலாம் கண்ணா!',
+          'அருமையான முயற்சி கண்ணா! இன்னும் கொஞ்சம் வரையலாம்!',
+        ][idx];
+      }
+      return [
+        t && e
+          ? `அடடே செல்லம்! அது ${t} — நாம் ${e} தேடுவோமா?`
+          : `அடடே செல்லம்! நாம் ${e || t} தேடுவோமா?`,
+        e
+          ? `மிக அருகில் கண்ணா! ${e} எங்கே மின்னுகிறது பார்?`
+          : 'மிக அருகில் கண்ணா! நன்றாகப் பார்!',
+        'இதோ இங்கே கண்ணா! மின்னும் படத்தைத் தொடு செல்லம்!',
+        e
+          ? `ஹிஹி! எளிதுதான் செல்லம் — ${e} தொடுவோமா?`
+          : 'ஹிஹி! இந்த மின்னும் இடத்தில் வை செல்லம்!',
+      ][idx];
+
+    case 'tanglish':
+      if (isTrace) {
+        return [
+          'Adada kanna! Glowing dot mela finger move pannu!',
+          'Medhuva chellam! Golden line follow pannalam!',
+          'Idho inga paaru! Inga irundhu start pannalam kanna!',
+          'Semma try kanna! Innum konjam draw pannalam!',
+        ][idx];
+      }
+      return [
+        t && e
+          ? `Adada chellam! Adhu ${t} — naam ${e} theduvoma?`
+          : `Adada chellam! Naam ${e || t} theduvoma?`,
+        e
+          ? `Romba close kanna! ${e} enga shine aagudhu paaru?`
+          : 'Romba close kanna! Nalla paaru!',
+        'Idho inga paaru! Glowing card tap pannu kanna!',
+        e
+          ? `Hehe! Romba easy chellam — ${e} touch pannuvoma?`
+          : 'Hehe! Indha glowing spot-la vai chellam!',
+      ][idx];
+
+    case 'te-IN':
+      if (isTrace) {
+        return [
+          'అరె చిన్నా! మెరిసే చుక్క మీద వేలు తిప్పు బంగారం!',
+          'మెల్లగా బంగారం! బంగారు గీత వెంట వెళ్దాం!',
+          'ఇదిగో ఇక్కడ చూడు! ఇక్కడి నుండి మొదలెడదాం చిన్నా!',
+          'మంచి ప్రయత్నం బంగారం! ఇంకొంచెం ముందుకు వెళ్దాం!',
+        ][idx];
+      }
+      return [
+        t && e
+          ? `అరె భలే! అది ${t} కదా — మనం ${e} వెతుకుదామా?`
+          : `అరె భలే! మనం ${e || t} వెతుకుదామా బంగారం?`,
+        e
+          ? `చాలా దగ్గరగా ఉన్నావు బంగారం! ${e} ఎక్కడ మెరుస్తోంది చూడు?`
+          : 'చాలా దగ్గరగా ఉన్నావు బంగారం! బాగా చూడు!',
+        'ఇదిగో ఇక్కడ బంగారం! మెరిసే బొమ్మను తాకు చిన్నా!',
+        e
+          ? `హిహి! చాలా సులభం చిన్నా — ${e} పట్టుకుందామా?`
+          : 'హిహి! ఈ మెరిసే చోట పెట్టు చిన్నా!',
+      ][idx];
+
+    case 'tinglish':
+      if (isTrace) {
+        return [
+          'Are chinna! Glowing dot meeda finger tippu bangaram!',
+          'Mellaga bangaram! Golden line follow avudam!',
+          'Idigo ikkada choodu! Ikkada nundi start cheddam!',
+          'Super try bangaram! Inkonchem munduku veldam!',
+        ][idx];
+      }
+      return [
+        t && e
+          ? `Are bhale! Adi ${t} kada — manam ${e} vethukudama?`
+          : `Are bhale! Manam ${e || t} vethukudama bangaram?`,
+        e
+          ? `Chaala close bangaram! ${e} ekkada shine avutondo choodu?`
+          : 'Chaala close bangaram! Baga choodu!',
+        'Idigo ikkada bangaram! Glowing card tap cheyyi chinna!',
+        e
+          ? `Hehe! Chaala easy chinna — ${e} pattukundama?`
+          : 'Hehe! Ee glowing spot lo pettu chinna!',
+      ][idx];
+
+    case 'en-IN':
+    default:
+      if (isTrace) {
+        return [
+          'Hehe, nice try! Glide your finger right on the glowing dot!',
+          'Slow and steady, little star! Follow the golden line!',
+          'Look right here! Start at the bright teal dot!',
+          'Lovely stroke! Keep sliding along the sparkles!',
+        ][idx];
+      }
+      return [
+        t && e
+          ? `Hehe, good peek! That is ${t} — can we spot ${e}?`
+          : `Hehe, good peek! Can we spot ${e || t}?`,
+        e
+          ? `So close, little star! Look where ${e} is glowing!`
+          : 'So close, little star! Look closely!',
+        'Right over here! Tap the bright glowing picture, sweetie!',
+        e
+          ? `Ooh, almost! Let us catch ${e} together!`
+          : 'Ooh, almost! Drop it right on the glowing spot!',
+      ][idx];
+  }
+}
+
+export function buildPlayfulCelebration(
+  languageTag: LanguageTag,
+  childName: string,
+  sceneIdx: number,
+): string {
+  const safeName = cleanChildFirstName(childName);
+  const idx = Math.abs(sceneIdx || 0) % 4;
+  // For pure Indic scripts, only interpolate childName when it contains no cross-script characters
+  const hasLatin = /[A-Za-z]/.test(safeName);
+
+  switch (languageTag) {
+    case 'mr-IN': {
+      const n = !hasLatin && safeName ? safeName : 'बाळा';
+      return [
+        `अरे वा ${n}! एकदम मस्त!`,
+        'य्ये! शाब्बास बाळा!',
+        `किती छान केलंस ${n}! टाळी दे!`,
+        'धमाल! सगळं बरोबर बाळा!',
+      ][idx];
+    }
+    case 'minglish': {
+      const n = safeName || 'baala';
+      return [
+        `Are waa ${n}! Ekdam mast!`,
+        'Yay! Chhan kelas baala!',
+        `Kiti bhari ${n}! High-five de!`,
+        'Dhamaal! Sagla barobar baala!',
+      ][idx];
+    }
+    case 'hi-IN': {
+      const n = !hasLatin && safeName ? safeName : 'मुन्ना';
+      return [
+        `अरे वाह ${n}! कमाल किया!`,
+        'य्ये! शाबाश मेरे प्यारे!',
+        `कितना सुंदर किया ${n}! ताली दो!`,
+        'बल्ले बल्ले! सब बिल्कुल सही!',
+      ][idx];
+    }
+    case 'hinglish': {
+      const n = safeName || 'champ';
+      return [
+        `Arre wah ${n}! Ekdum kamaal!`,
+        'Yay! Shabash mere champ!',
+        `Kitna pyara kiya ${n}! High-five do!`,
+        'Maza aa gaya! Sab bilkul sahi!',
+      ][idx];
+    }
+    case 'ta-IN': {
+      const n = !hasLatin && safeName ? safeName : 'கண்ணா';
+      return [
+        `வாவ் ${n}! மிக அருமை கண்ணா!`,
+        'யே! சூப்பர் செல்லம்!',
+        `எவ்வளவு அழகு ${n}! கை தட்டு!`,
+        'கலக்கல் கண்ணா! எல்லாம் சரி!',
+      ][idx];
+    }
+    case 'tanglish': {
+      const n = safeName || 'kanna';
+      return [
+        `Wow ${n}! Semma super kanna!`,
+        'Yay! Kalakkal chellam!',
+        `Romba azhaga Panna ${n}! High-five kodu!`,
+        'Jolly! Ellam correct kanna!',
+      ][idx];
+    }
+    case 'te-IN': {
+      const n = !hasLatin && safeName ? safeName : 'బంగారం';
+      return [
+        `వావ్ ${n}! భలే చేశావు బంగారం!`,
+        'య్యే! శభాష్ చిన్నా!',
+        `ఎంత బాగా చేశావు ${n}! చప్పట్లు కొట్టు!`,
+        'సూపర్ బంగారం! అన్నీ సరైనవే!',
+      ][idx];
+    }
+    case 'tinglish': {
+      const n = safeName || 'bangaram';
+      return [
+        `Wow ${n}! Bhale chesavu bangaram!`,
+        'Yay! Super chinna!',
+        `Entha baga chesavu ${n}! High-five ivvu!`,
+        'Keka bangaram! Anni right!',
+      ][idx];
+    }
+    case 'en-IN':
+    default: {
+      const n = !/[\u0900-\u0D7F]/.test(safeName) && safeName ? safeName : 'sweetie';
+      return [
+        `Woohoo ${n}! You nailed it!`,
+        'Yay! Wonderful job, little star!',
+        `So clever, ${n}! High-five!`,
+        'Hooray! Every single one is right!',
+      ][idx];
+    }
+  }
+}
+
+export function buildMamaGiggleLine(languageTag: LanguageTag): string {
+  switch (languageTag) {
+    case 'mr-IN':
+      return 'ही-ही! चल खेळूया बाळा!';
+    case 'minglish':
+      return 'Hehe! Gudgulya zhalya baala!';
+    case 'hi-IN':
+      return 'ही-ही! गुदगुदी हुई मुन्ना!';
+    case 'hinglish':
+      return 'Hehe! Gudgudi hui champ!';
+    case 'ta-IN':
+      return 'ஹிஹி! கூசுகிறது கண்ணா!';
+    case 'tanglish':
+      return 'Hehe! Kichukichu kanna!';
+    case 'te-IN':
+      return 'హిహి! కితకితలు బంగారం!';
+    case 'tinglish':
+      return 'Hehe! Kitakitalu bangaram!';
+    case 'en-IN':
+    default:
+      return 'Hehe! You tickled Mama!';
+  }
 }

@@ -101,14 +101,18 @@ def test_540_packs_coverage_and_invariants() -> None:
         seen_modules.update(pack.modules_used)
 
         age_cap = AGE_MAX_SCENE_SEC[pack.age_years]
-        for scene in pack.scenes:
+        for s_idx, scene in enumerate(pack.scenes):
             total_scenes += 1
             assert scene.max_sec <= age_cap
             assert scene.wrap_safe is True
             assert scene.mama_prompt_template is not None
-            assert "{{CHILD_NAME}}" in scene.mama_prompt_template
             assert set(scene.localized_prompts.keys()) == ALL_LANG_VALUES
-            assert all("{{CHILD_NAME}}" in txt for txt in scene.localized_prompts.values())
+            if s_idx == 0:
+                assert "{{CHILD_NAME}}" in scene.mama_prompt_template
+                assert all("{{CHILD_NAME}}" in txt for txt in scene.localized_prompts.values())
+            else:
+                assert "{{CHILD_NAME}}" not in scene.mama_prompt_template
+                assert all("{{CHILD_NAME}}" not in txt for txt in scene.localized_prompts.values())
             assert scene.interaction_spec is not None
             assert scene.interaction_spec.kind == scene.interaction.value
             assert scene.animation_cue is not None
@@ -180,16 +184,17 @@ def test_hydrate_pack_for_child_non_mutating() -> None:
 
     # Original template pack must remain completely unmutated
     assert original.model_dump_json() == snapshot_before
+    assert "{{CHILD_NAME}}" in original.scenes[0].mama_prompt
     for scene in original.scenes:
-        assert "{{CHILD_NAME}}" in scene.mama_prompt
         assert "Aarav" not in scene.mama_prompt
 
-    # Hydrated pack substitutes child name in preferred language
+    # Hydrated pack substitutes child name in Scene 1 greeting while keeping Scenes 2..6 un-nagging
+    assert "Aarav" in hydrated.scenes[0].mama_prompt
+    assert hydrated.scenes[0].mama_prompt.startswith("Hey Aarav!")
+    assert all("Aarav" in txt for txt in hydrated.scenes[0].localized_prompts.values())
     for scene in hydrated.scenes:
-        assert "Aarav" in scene.mama_prompt
         assert "{{CHILD_NAME}}" not in scene.mama_prompt
-        assert scene.mama_prompt.startswith("Namaste Aarav!")
-        assert all("Aarav" in txt and "{{CHILD_NAME}}" not in txt for txt in scene.localized_prompts.values())
+        assert all("{{CHILD_NAME}}" not in txt for txt in scene.localized_prompts.values())
 
 
 def test_evergreen_router_endpoints() -> None:

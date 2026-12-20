@@ -26,6 +26,7 @@ afterEach(() => {
     soundSynth.toggleMute();
   }
   soundSynth.stopLullaby();
+  voicePlayer.resetCacheForTest();
 });
 
 describe('apiClient security & CSRF invariants', () => {
@@ -261,12 +262,16 @@ describe('soundSynth WebAudio harmonic synthesis', () => {
     try {
       assert.equal(soundSynth.isMuted, false);
       soundSynth.playTap();
+      soundSynth.playCountNote(0);
+      soundSynth.playCountNote(4);
+      soundSynth.playGiggle();
+      soundSynth.playMagicSparkle();
       soundSynth.playSuccess();
       soundSynth.playGentleRetry();
       soundSynth.playCompletionStamp();
       soundSynth.startSoftWrapLullaby();
-      assert.ok(createdBuffers >= 5);
-      assert.ok(startedSources >= 5);
+      assert.ok(createdBuffers >= 9);
+      assert.ok(startedSources >= 9);
 
       const mutedNow = soundSynth.toggleMute();
       assert.equal(mutedNow, true);
@@ -398,10 +403,24 @@ describe('voicePlayer regional female voice selection & emergency pack purity', 
       'बोले',
     ];
 
-    for (const scene of emergency.scenes) {
+    for (let idx = 0; idx < emergency.scenes.length; idx++) {
+      const scene = emergency.scenes[idx];
       for (const lang of ALL_LANGUAGES) {
         const prompt = scene.localized_prompts[lang];
         assert.ok(prompt && prompt.length > 0, `Missing ${lang} prompt in ${scene.scene_id}`);
+        if (idx === 0) {
+          assert.equal(
+            prompt.includes('{{CHILD_NAME}}'),
+            true,
+            `Scene 1 (${lang}) should greet with {{CHILD_NAME}}`
+          );
+        } else {
+          assert.equal(
+            /नमस्कार|नमस्ते|வணக்கம்|నమస్కారం|namaste|namaskar|hello/i.test(prompt),
+            false,
+            `Scene ${idx + 1} (${lang}) must not repeat formal greeting: ${prompt}`
+          );
+        }
         const stripped = prompt.replace(/\{\{CHILD_NAME\}\}/g, '').trim();
         if (lang === 'mr-IN') {
           assert.equal(/[A-Za-z]/.test(stripped), false, `Latin leak in mr-IN: ${prompt}`);
@@ -491,6 +510,84 @@ describe('voicePlayer regional female voice selection & emergency pack purity', 
         languageTag: 'en-IN',
       });
       assert.equal(ttsFetchCount, 1);
+    } finally {
+      g.Audio = prevAudio;
+      voicePlayer.stop();
+    }
+  });
+
+  it('keeps voicePlayer.speak pending until HTMLAudioElement ended fires and warms LRU cache via prefetch()', async () => {
+    let ttsFetchCount = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === '/v1/public/tts' && init?.method === 'POST') {
+        ttsFetchCount += 1;
+        return new Response(new Uint8Array([82, 73, 70, 70, 9, 9, 9, 9]), {
+          status: 200,
+          headers: { 'content-type': 'audio/mpeg' },
+        });
+      }
+      return new Response('Not found', { status: 404 });
+    }) as typeof fetch;
+
+    let activeInstance: { triggerEnded: () => void } | null = null;
+    class ControlledAudioElement {
+      public src: string;
+      public currentTime = 0;
+      public onended: (() => void) | null = null;
+      public onerror: (() => void) | null = null;
+      constructor(src = '') {
+        this.src = src;
+        activeInstance = {
+          triggerEnded: () => {
+            this.onended?.();
+          },
+        };
+      }
+      public async play(): Promise<void> {
+        // Deliberately do NOT fire onended yet — simulates real 1.5s speech playback!
+      }
+      public pause(): void {}
+    }
+
+    const g = globalThis as unknown as { Audio?: unknown };
+    const prevAudio = g.Audio;
+    g.Audio = ControlledAudioElement;
+
+    try {
+      // Warm 2 lines via prefetch (plus duplicate string to verify deduplication)
+      voicePlayer.prefetch(
+        ['अरे वा अनन्या! चल खेळूया!', 'य्ये! शाब्बास बाळा!', 'अरे वा अनन्या! चल खेळूया!'],
+        'mr-IN'
+      );
+      await new Promise((r) => setTimeout(r, 30));
+      assert.equal(ttsFetchCount, 2, 'prefetch must deduplicate and warm both unique lines');
+
+      let resolved = false;
+      const speakPromise = voicePlayer
+        .speak({
+          text: 'अरे वा अनन्या! चल खेळूया!',
+          languageTag: 'mr-IN',
+          priority: 'celebration',
+        })
+        .then(() => {
+          resolved = true;
+        });
+
+      await new Promise((r) => setTimeout(r, 25));
+      assert.equal(ttsFetchCount, 2, 'prefetched line must play with 0 extra network calls');
+      assert.equal(voicePlayer.isSpeaking, true);
+      assert.equal(
+        resolved,
+        false,
+        'speak() Promise MUST stay pending while audio is still playing'
+      );
+
+      assert.ok(activeInstance, 'ControlledAudioElement should be mounted');
+      (activeInstance as { triggerEnded: () => void }).triggerEnded();
+      await speakPromise;
+
+      assert.equal(resolved, true, 'speak() Promise resolves once audio ended fires');
+      assert.equal(voicePlayer.isSpeaking, false);
     } finally {
       g.Audio = prevAudio;
       voicePlayer.stop();

@@ -11,7 +11,11 @@ import type {
 import { apiClient } from '../../lib/apiClient';
 import { soundSynth } from '../../lib/soundSynth';
 import { voicePlayer } from '../../lib/voicePlayer';
-import { describeItemVisual, LANGUAGE_META } from '../curriculumMeta';
+import {
+  describeItemVisual,
+  LANGUAGE_META,
+  type ChildMistakeReaction,
+} from '../curriculumMeta';
 import { HandHintOverlay } from '../HandHintOverlay';
 import type { MamaMascotState } from '../MamaMascot';
 
@@ -25,9 +29,24 @@ export interface VoiceTurnEngineProps {
   disabled?: boolean;
   onMamaStateChange: (state: MamaMascotState) => void;
   onVisemeLevel: (level: number) => void;
-  onGentleRetry: (cue: string) => void;
+  onChildReaction?: (reaction: ChildMistakeReaction) => void;
+  onGentleRetry?: (cue: string) => void;
   onComplete: () => void;
 }
+
+interface BrowserSpeechRecognitionInstance {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((ev: { results?: ArrayLike<ArrayLike<{ transcript?: string }>> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+  abort(): void;
+}
+
+type BrowserSpeechRecognitionCtor = new () => BrowserSpeechRecognitionInstance;
 
 const TOKU_STRIP_PALETTES = [
   { bg: '#EF9235', text: '#FFFFFF', subBg: '#D97B1E' },
@@ -118,14 +137,20 @@ export const VoiceTurnEngine: React.FC<VoiceTurnEngineProps> = ({
     return ['namaste', 'repeat_with_mama'];
   }, [spec.offline_touch_choices, spec.expected_cues]);
 
-  const localizedPrompt = useMemo(
-    () => scene.localized_prompts?.[primaryLang] ?? scene.mama_prompt,
-    [scene.localized_prompts, scene.mama_prompt, primaryLang],
+  const primaryPracticeChoiceId = useMemo(
+    () =>
+      touchChoices.find((c) => c !== 'repeat_with_mama') ??
+      spec.expected_cues?.[0] ??
+      'mango',
+    [touchChoices, spec.expected_cues],
   );
 
   const [isMicActive, setIsMicActive] = useState(false);
+  const [micBounceLevel, setMicBounceLevel] = useState(0);
   const [rollingCaptions, setRollingCaptions] = useState<string[]>([]);
   const [selectedChoice, setSelectedChoice] = useState<string | null>(null);
+  const [practicePulseChoice, setPracticePulseChoice] = useState<string | null>(null);
+  const [completed, setCompleted] = useState(false);
 
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const inputAudioCtxRef = useRef<AudioContext | null>(null);
@@ -133,13 +158,33 @@ export const VoiceTurnEngine: React.FC<VoiceTurnEngineProps> = ({
   const outputAudioCtxRef = useRef<AudioContext | null>(null);
   const nextPlayTimeRef = useRef<number>(0);
   const wsRef = useRef<WebSocket | null>(null);
+  const speechRecRef = useRef<BrowserSpeechRecognitionInstance | null>(null);
+  const localRmsIntervalRef = useRef<number | null>(null);
   const activeSessionIdRef = useRef<string | null>(null);
   const turnTimeoutRef = useRef<number | null>(null);
+  const completedGuardRef = useRef<boolean>(false);
 
   const stopAllLiveResources = useCallback(() => {
     if (turnTimeoutRef.current !== null) {
       window.clearTimeout(turnTimeoutRef.current);
       turnTimeoutRef.current = null;
+    }
+
+    if (localRmsIntervalRef.current !== null) {
+      window.clearInterval(localRmsIntervalRef.current);
+      localRmsIntervalRef.current = null;
+    }
+
+    if (speechRecRef.current) {
+      try {
+        speechRecRef.current.onresult = null;
+        speechRecRef.current.onend = null;
+        speechRecRef.current.onerror = null;
+        speechRecRef.current.abort();
+      } catch {
+        // ignore
+      }
+      speechRecRef.current = null;
     }
 
     if (mediaStreamRef.current) {
@@ -184,12 +229,16 @@ export const VoiceTurnEngine: React.FC<VoiceTurnEngineProps> = ({
     }
 
     setIsMicActive(false);
+    setMicBounceLevel(0);
     onVisemeLevel(0);
   }, [child.child_id, onVisemeLevel]);
 
   useEffect(() => {
     setRollingCaptions([]);
     setSelectedChoice(null);
+    setPracticePulseChoice(null);
+    setCompleted(false);
+    completedGuardRef.current = false;
     return () => {
       stopAllLiveResources();
       if (outputAudioCtxRef.current) {
@@ -199,24 +248,21 @@ export const VoiceTurnEngine: React.FC<VoiceTurnEngineProps> = ({
     };
   }, [scene.scene_id, stopAllLiveResources]);
 
+  const finishKidVoiceSuccess = useCallback(() => {
+    if (completedGuardRef.current) return;
+    completedGuardRef.current = true;
+    setCompleted(true);
+    stopAllLiveResources();
+    soundSynth.playMagicSparkle();
+    onMamaStateChange('encouraging');
+    onComplete();
+  }, [onComplete, onMamaStateChange, stopAllLiveResources]);
+
   const appendCaption = useCallback((line: string) => {
     const clean = line.trim();
     if (!clean) return;
     setRollingCaptions((prev) => [...prev.slice(-2), clean]);
   }, []);
-
-  const speakWithMamaVoice = useCallback(
-    (textToSpeak: string, onDone?: () => void) => {
-      void voicePlayer.speak({
-        text: textToSpeak,
-        languageTag: primaryLang,
-        onStateChange: (st) => onMamaStateChange(st),
-        onVisemeLevel: (lvl) => onVisemeLevel(lvl),
-        onDone,
-      });
-    },
-    [primaryLang, onMamaStateChange, onVisemeLevel],
-  );
 
   const play24kHzPcmChunk = useCallback(
     (rawBytes: Uint8Array) => {
@@ -276,22 +322,111 @@ export const VoiceTurnEngine: React.FC<VoiceTurnEngineProps> = ({
     [isMicActive, onMamaStateChange, onVisemeLevel],
   );
 
-  const activateOfflineFallback = useCallback(() => {
+  /**
+   * Real local / Offline-Preview Kid Microphone Interaction (up to 3.3s):
+   * Uses SpeechRecognition + optional getUserMedia RMS energy bounce ring
+   * (immediately stopping all MediaStreamTracks on finish/unmount!), with a
+   * graceful 3.0s interactive listening window when mic hardware is unavailable.
+   */
+  const startLocalKidListeningTurn = useCallback(async () => {
     stopAllLiveResources();
-    speakWithMamaVoice(localizedPrompt);
-  }, [localizedPrompt, speakWithMamaVoice, stopAllLiveResources]);
+    voicePlayer.stop();
+    setPracticePulseChoice(null);
+    setIsMicActive(true);
+    onMamaStateChange('listening');
+
+    const startedAt = Date.now();
+
+    // 1. Browser SpeechRecognition if supported
+    const g = window as unknown as {
+      SpeechRecognition?: BrowserSpeechRecognitionCtor;
+      webkitSpeechRecognition?: BrowserSpeechRecognitionCtor;
+    };
+    const RecCtor = g.SpeechRecognition ?? g.webkitSpeechRecognition;
+    if (RecCtor) {
+      try {
+        const rec = new RecCtor();
+        rec.lang = langMeta.bcp47;
+        rec.continuous = false;
+        rec.interimResults = true;
+        rec.onresult = (ev) => {
+          const first = ev.results?.[0]?.[0]?.transcript?.trim();
+          if (first) {
+            appendCaption(first);
+            const elapsed = Date.now() - startedAt;
+            const waitMore = Math.max(150, 750 - elapsed);
+            window.setTimeout(() => {
+              finishKidVoiceSuccess();
+            }, waitMore);
+          }
+        };
+        rec.start();
+        speechRecRef.current = rec;
+      } catch {
+        speechRecRef.current = null;
+      }
+    }
+
+    // 2. Optional active-only getUserMedia RMS bounce ring (tracks stopped immediately on end)
+    if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true },
+        });
+        if (completedGuardRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        mediaStreamRef.current = stream;
+
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtx) {
+          const inCtx = new AudioCtx();
+          inputAudioCtxRef.current = inCtx;
+          const src = inCtx.createMediaStreamSource(stream);
+          const analyser = inCtx.createAnalyser();
+          analyser.fftSize = 256;
+          src.connect(analyser);
+          const buf = new Uint8Array(analyser.frequencyBinCount);
+          let vocalFrames = 0;
+
+          localRmsIntervalRef.current = window.setInterval(() => {
+            analyser.getByteTimeDomainData(buf);
+            let sumSq = 0;
+            for (let i = 0; i < buf.length; i++) {
+              const norm = (buf[i] - 128) / 128;
+              sumSq += norm * norm;
+            }
+            const rms = Math.sqrt(sumSq / buf.length);
+            setMicBounceLevel(Math.min(1, rms * 4.5));
+
+            if (rms > 0.045 && Date.now() - startedAt > 550) {
+              vocalFrames += 1;
+              if (vocalFrames >= 4) {
+                finishKidVoiceSuccess();
+              }
+            }
+          }, 85);
+        }
+      } catch {
+        // Headless Chrome or mic permission blocked — animated 3.0s listening window runs cleanly!
+      }
+    }
+
+    // 3. Bounded 3.1s kid listening window
+    turnTimeoutRef.current = window.setTimeout(() => {
+      finishKidVoiceSuccess();
+    }, 3100);
+  }, [appendCaption, finishKidVoiceSuccess, langMeta.bcp47, onMamaStateChange, stopAllLiveResources]);
 
   const handleMicPress = async () => {
-    if (disabled) return;
+    if (disabled || completed) return;
     navigator.vibrate?.(20);
 
     if (isMicActive) {
-      stopAllLiveResources();
-      soundSynth.playSuccess();
-      onMamaStateChange('encouraging');
-      window.setTimeout(() => {
-        onComplete();
-      }, 650);
+      finishKidVoiceSuccess();
       return;
     }
 
@@ -300,7 +435,7 @@ export const VoiceTurnEngine: React.FC<VoiceTurnEngineProps> = ({
     const online = typeof navigator !== 'undefined' ? navigator.onLine : false;
 
     if (isOfflinePreview || !online) {
-      activateOfflineFallback();
+      await startLocalKidListeningTurn();
       return;
     }
 
@@ -323,7 +458,7 @@ export const VoiceTurnEngine: React.FC<VoiceTurnEngineProps> = ({
             })
             .catch(() => undefined);
         }
-        activateOfflineFallback();
+        await startLocalKidListeningTurn();
         return;
       }
 
@@ -345,13 +480,13 @@ export const VoiceTurnEngine: React.FC<VoiceTurnEngineProps> = ({
       const ws = new WebSocket(constrainedUrl);
       wsRef.current = ws;
 
+      setPracticePulseChoice(null);
       setIsMicActive(true);
       onMamaStateChange('listening');
 
       turnTimeoutRef.current = window.setTimeout(() => {
-        stopAllLiveResources();
-        onMamaStateChange('encouraging');
-      }, 20000);
+        finishKidVoiceSuccess();
+      }, 18000);
 
       ws.onopen = () => {
         if (tokenRes.setup) {
@@ -404,7 +539,6 @@ export const VoiceTurnEngine: React.FC<VoiceTurnEngineProps> = ({
 
           const msg = JSON.parse(textData) as Record<string, unknown>;
 
-          // Handle NON_BLOCKING Gemini 4 Live UI function calls
           const toolCallEnvelope = (msg.toolCall ?? msg.tool_call) as
             | {
                 functionCalls?: Array<{
@@ -442,7 +576,7 @@ export const VoiceTurnEngine: React.FC<VoiceTurnEngineProps> = ({
               if (fnName === 'highlight_hint_target') {
                 const targetId = typeof args.target_id === 'string' ? args.target_id : '';
                 if (targetId) {
-                  setSelectedChoice(targetId);
+                  setPracticePulseChoice(targetId);
                   soundSynth.playTap();
                 }
                 functionResponses.push({
@@ -475,17 +609,12 @@ export const VoiceTurnEngine: React.FC<VoiceTurnEngineProps> = ({
                 });
               } else if (fnName === 'complete_voice_scene') {
                 appendCaption(`🌟 ${langMeta.praiseWord}!`);
-                soundSynth.playSuccess();
-                onMamaStateChange('encouraging');
                 functionResponses.push({
                   id: callId,
                   name: fnName,
                   response: { status: 'ok', completed: true },
                 });
-                window.setTimeout(() => {
-                  stopAllLiveResources();
-                  onComplete();
-                }, 750);
+                finishKidVoiceSuccess();
               }
             }
 
@@ -543,55 +672,85 @@ export const VoiceTurnEngine: React.FC<VoiceTurnEngineProps> = ({
       };
 
       ws.onerror = () => {
-        activateOfflineFallback();
+        void startLocalKidListeningTurn();
       };
 
       ws.onclose = () => {
-        stopAllLiveResources();
+        if (!completedGuardRef.current) {
+          stopAllLiveResources();
+        }
       };
     } catch {
-      activateOfflineFallback();
+      await startLocalKidListeningTurn();
     }
   };
 
-  const handleTouchChoiceTap = (choiceRaw: string) => {
-    if (disabled) return;
+  const handleTouchChoiceTap = async (choiceRaw: string) => {
+    if (disabled || completed) return;
     navigator.vibrate?.(20);
+
+    // CRITICAL FIX: repeat_with_mama NEVER completes the scene!
+    // It models the target word slowly and pulses the Mic + target card so the child can try!
+    if (choiceRaw === 'repeat_with_mama') {
+      stopAllLiveResources();
+      soundSynth.playTap();
+      const targetVis = describeItemVisual(primaryPracticeChoiceId, themeId, primaryLang);
+      setPracticePulseChoice(primaryPracticeChoiceId);
+      await voicePlayer.speak({
+        text: `${targetVis.spokenWord}!`,
+        languageTag: primaryLang,
+        priority: 'prompt',
+        interrupt: true,
+        onStateChange: (st) => onMamaStateChange(st),
+        onVisemeLevel: (lvl) => onVisemeLevel(lvl),
+      });
+      return;
+    }
+
+    stopAllLiveResources();
     setSelectedChoice(choiceRaw);
+    setPracticePulseChoice(null);
+    completedGuardRef.current = true;
+    setCompleted(true);
+
     const vis = describeItemVisual(choiceRaw, themeId, primaryLang);
+    soundSynth.playCountNote(2);
 
-    const spokenPhrase =
-      choiceRaw === 'repeat_with_mama'
-        ? localizedPrompt
-        : `${vis.spokenWord}! ${langMeta.praiseWord}!`;
-
-    soundSynth.playSuccess();
-    onMamaStateChange('encouraging');
-
-    speakWithMamaVoice(spokenPhrase, () => {
-      onMamaStateChange('encouraging');
+    const speakDone = voicePlayer.speak({
+      text: vis.spokenWord,
+      languageTag: primaryLang,
+      priority: 'word',
+      interrupt: true,
+      onStateChange: (st) => onMamaStateChange(st),
+      onVisemeLevel: (lvl) => onVisemeLevel(lvl),
     });
 
-    window.setTimeout(() => {
-      onComplete();
-    }, 850);
+    await Promise.race([
+      speakDone,
+      new Promise<void>((resolve) => window.setTimeout(resolve, 900)),
+    ]);
+    onComplete();
   };
 
   return (
     <div
       data-testid="voice-turn-engine"
+      data-mic-listening={isMicActive ? 'true' : 'false'}
       className="relative w-full flex flex-col items-center gap-4 select-none"
     >
       <HandHintOverlay mode="voice" sceneKey={scene.scene_id} />
 
       {/* Giant 80px Radial-Gradient Mic Button (#4ECDC4 -> #44A08D) */}
       <div className="relative flex items-center justify-center">
-        {isMicActive && (
+        {(isMicActive || practicePulseChoice !== null) && (
           <motion.span
             aria-hidden="true"
-            animate={{ scale: [1, 1.38, 1], opacity: [0.55, 0.08, 0.55] }}
-            transition={{ duration: 1.3, repeat: Infinity }}
-            className="absolute w-24 h-24 rounded-full bg-teal-400/50 pointer-events-none"
+            animate={{
+              scale: isMicActive ? [1, 1.38 + micBounceLevel * 0.25, 1] : [1, 1.22, 1],
+              opacity: [0.6, 0.12, 0.6],
+            }}
+            transition={{ duration: isMicActive ? 0.9 : 1.4, repeat: Infinity }}
+            className="absolute w-24 h-24 rounded-full bg-teal-400/55 pointer-events-none"
           />
         )}
 
@@ -603,7 +762,9 @@ export const VoiceTurnEngine: React.FC<VoiceTurnEngineProps> = ({
           whileTap={!disabled ? { scale: 0.93 } : undefined}
           onClick={() => void handleMicPress()}
           aria-label={isMicActive ? 'Stop' : 'Speak'}
-          className="relative rounded-full text-white shadow-xl flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-teal-300"
+          className={`relative rounded-full text-white shadow-xl flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-teal-300 ${
+            practicePulseChoice !== null && !isMicActive ? 'ring-4 ring-amber-400' : ''
+          }`}
           style={{
             width: '80px',
             height: '80px',
@@ -634,7 +795,7 @@ export const VoiceTurnEngine: React.FC<VoiceTurnEngineProps> = ({
         </div>
       )}
 
-      {/* Toku-Style Sound Choice Strips (Age 4: Pure Pictures + Speaker! Age 5-6: Picture + 1-Word Label in primaryLang!) */}
+      {/* Toku-Style Sound Choice Strips */}
       <div
         className={`w-full max-w-xl ${
           isAge4 ? 'grid grid-cols-3 gap-3.5' : 'space-y-2.5'
@@ -645,6 +806,7 @@ export const VoiceTurnEngine: React.FC<VoiceTurnEngineProps> = ({
           const vis = describeItemVisual(choiceId, themeId, primaryLang);
           const palette = TOKU_STRIP_PALETTES[idx % TOKU_STRIP_PALETTES.length];
           const isPicked = selectedChoice === choiceId;
+          const isPracticePulsed = practicePulseChoice === choiceId && !isPicked;
 
           if (isAge4) {
             return (
@@ -654,11 +816,22 @@ export const VoiceTurnEngine: React.FC<VoiceTurnEngineProps> = ({
                 disabled={disabled}
                 aria-label={vis.spokenWord}
                 data-testid={`voice-choice-${choiceId}`}
+                data-spotlight={isPracticePulsed ? 'true' : undefined}
+                animate={isPracticePulsed ? { scale: [1, 1.06, 1] } : { scale: 1 }}
+                transition={
+                  isPracticePulsed
+                    ? { duration: 1.0, repeat: Infinity, ease: 'easeInOut' }
+                    : undefined
+                }
                 whileHover={!disabled ? { scale: 1.04 } : undefined}
                 whileTap={!disabled ? { scale: 0.95 } : undefined}
-                onClick={() => handleTouchChoiceTap(choiceId)}
+                onClick={() => void handleTouchChoiceTap(choiceId)}
                 className={`min-h-[118px] rounded-3xl p-3 shadow-md flex flex-col items-center justify-between transition cursor-pointer ${
-                  isPicked ? 'ring-4 ring-emerald-400' : ''
+                  isPicked
+                    ? 'ring-4 ring-emerald-400'
+                    : isPracticePulsed
+                      ? 'ring-4 ring-amber-400 shadow-xl'
+                      : ''
                 }`}
                 style={{ backgroundColor: palette.bg, color: palette.text }}
               >
@@ -685,11 +858,22 @@ export const VoiceTurnEngine: React.FC<VoiceTurnEngineProps> = ({
               disabled={disabled}
               aria-label={vis.spokenWord}
               data-testid={`voice-choice-${choiceId}`}
+              data-spotlight={isPracticePulsed ? 'true' : undefined}
+              animate={isPracticePulsed ? { scale: [1, 1.025, 1] } : { scale: 1 }}
+              transition={
+                isPracticePulsed
+                  ? { duration: 1.0, repeat: Infinity, ease: 'easeInOut' }
+                  : undefined
+              }
               whileHover={!disabled ? { scale: 1.015 } : undefined}
               whileTap={!disabled ? { scale: 0.98 } : undefined}
-              onClick={() => handleTouchChoiceTap(choiceId)}
+              onClick={() => void handleTouchChoiceTap(choiceId)}
               className={`w-full rounded-2xl overflow-hidden shadow-sm flex items-stretch text-left transition cursor-pointer ${
-                isPicked ? 'ring-4 ring-emerald-400' : ''
+                isPicked
+                  ? 'ring-4 ring-emerald-400'
+                  : isPracticePulsed
+                    ? 'ring-4 ring-amber-400 shadow-xl'
+                    : ''
               }`}
               style={{ backgroundColor: palette.bg, color: palette.text }}
             >

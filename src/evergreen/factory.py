@@ -140,10 +140,15 @@ def _build_interaction_spec(
     if interaction == InteractionType.TAP:
         targets = list(theme.objects[: min(4, len(theme.objects))])
         if module == ModuleId.NUMBER_GRAB:
-            targets = [f"{theme.counting_motif}_{i}" for i in range(1, min(count, 4) + 1)]
+            correct_targets = [f"{theme.counting_motif}_{i}" for i in range(1, min(count, 4) + 1)]
+            distractor = (
+                "leaf"
+                if "cloud" in theme.counting_motif or "cloud" in theme.objects[:2]
+                else "cloud"
+            )
             return TapSpec(
-                target_ids=targets,
-                correct_target_ids=targets,
+                target_ids=[*correct_targets, distractor],
+                correct_target_ids=correct_targets,
                 gentle_retry_cue=f"Count slowly with Mama up to {count} {theme.counting_motif}.",
             )
         if module == ModuleId.BOOK_SCAVENGER:
@@ -251,6 +256,7 @@ def build_540_packs(shared_assets: list[AssetRef]) -> list[DailyPackV1]:
                     module,
                     theme,
                     count=count,
+                    scene_idx=scene_idx,
                     child_token=_CHILD_NAME_TOKEN,
                 )
                 prompt_template = localized[LanguageTag.EN_IN.value]

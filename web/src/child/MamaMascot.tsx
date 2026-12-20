@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { Volume2, VolumeX } from 'lucide-react';
+import { RotateCw, Volume2, VolumeX } from 'lucide-react';
 import type { AgeYears, LanguageTag } from '../types/contracts';
 import { soundSynth } from '../lib/soundSynth';
 import { MAMA_REGIONAL_STYLE } from './curriculumMeta';
@@ -15,12 +15,13 @@ export type MamaMascotState =
 export interface MamaMascotProps {
   state: MamaMascotState;
   promptText: string;
-  gentleCueText?: string | null;
+  activeLineText?: string | null;
   visemeLevel?: number;
   languageTag?: LanguageTag;
   ageYears?: AgeYears;
   onMuteToggle?: (muted: boolean) => void;
   onTapSpeak?: () => void;
+  onPokeMama?: () => void;
 }
 
 type VisemeShape = 'rest' | 'ah' | 'oh' | 'ee' | 'mm';
@@ -30,15 +31,18 @@ const VISEME_SEQUENCE: readonly VisemeShape[] = ['ah', 'ee', 'oh', 'mm', 'ah', '
 export const MamaMascot: React.FC<MamaMascotProps> = ({
   state,
   promptText,
+  activeLineText,
   visemeLevel = 0,
   languageTag = 'en-IN',
   ageYears = 5,
   onMuteToggle,
   onTapSpeak,
+  onPokeMama,
 }) => {
   const [isMuted, setIsMuted] = useState<boolean>(() => soundSynth.isMuted);
   const [visemeTick, setVisemeTick] = useState<number>(0);
   const [showAge4Caption, setShowAge4Caption] = useState<boolean>(false);
+  const [giggling, setGiggling] = useState<boolean>(false);
 
   useEffect(() => {
     setIsMuted(soundSynth.isMuted);
@@ -76,19 +80,35 @@ export const MamaMascot: React.FC<MamaMascotProps> = ({
     onMuteToggle?.(nextMuted);
   };
 
+  const handleAvatarPoke = () => {
+    navigator.vibrate?.(15);
+    soundSynth.playGiggle();
+    setGiggling(true);
+    window.setTimeout(() => {
+      setGiggling(false);
+    }, 900);
+    if (onPokeMama) {
+      onPokeMama();
+    } else {
+      onTapSpeak?.();
+    }
+  };
+
   const style = MAMA_REGIONAL_STYLE[languageTag] ?? MAMA_REGIONAL_STYLE['en-IN'];
   const isAge4 = ageYears === 4;
+  const displayedText = activeLineText || promptText;
 
   return (
     <div
       data-testid="mama-mascot"
       data-mama-state={state}
       data-mama-style={style.regionKey}
+      data-last-spoken={displayedText}
       className="w-full bg-white/95 rounded-3xl border-2 border-emerald-100 shadow-sm p-3.5 sm:p-4 flex items-center justify-between gap-3.5 sm:gap-5"
     >
       {/* Expressive Animated Regional Female Mama Rig */}
-      <div className="relative shrink-0 flex items-center gap-3.5">
-        <div className="relative flex items-center justify-center">
+      <div className="relative shrink-0 flex items-center gap-3.5 min-w-0 flex-1">
+        <div className="relative flex items-center justify-center shrink-0">
           {state === 'listening' && (
             <motion.div
               aria-hidden="true"
@@ -108,23 +128,23 @@ export const MamaMascot: React.FC<MamaMascotProps> = ({
 
           <motion.button
             type="button"
-            onClick={() => {
-              soundSynth.playTap();
-              onTapSpeak?.();
-            }}
+            data-testid="mama-avatar-poke-btn"
+            onClick={handleAvatarPoke}
             aria-label={style.mamaName}
             animate={
-              state === 'encouraging'
-                ? { y: [0, -6, 0], rotate: [0, -3, 3, 0] }
-                : state === 'soft_wrap_wave'
-                  ? { y: [0, -2, 0], rotate: [-2, 2, -2] }
-                  : state === 'listening'
-                    ? { rotate: [-3, 1, -3] }
-                    : { y: [0, -3, 0] }
+              giggling
+                ? { scale: [1, 1.12, 0.96, 1.06, 1], rotate: [0, -8, 8, -5, 0] }
+                : state === 'encouraging'
+                  ? { y: [0, -6, 0], rotate: [0, -3, 3, 0] }
+                  : state === 'soft_wrap_wave'
+                    ? { y: [0, -2, 0], rotate: [-2, 2, -2] }
+                    : state === 'listening'
+                      ? { rotate: [-3, 1, -3] }
+                      : { y: [0, -3, 0] }
             }
             transition={{
-              duration: state === 'encouraging' ? 0.9 : 2.4,
-              repeat: Infinity,
+              duration: giggling ? 0.65 : state === 'encouraging' ? 0.9 : 2.4,
+              repeat: giggling ? 0 : Infinity,
               ease: 'easeInOut',
             }}
             className={`relative rounded-full border-4 shadow-md flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300 ${
@@ -141,7 +161,6 @@ export const MamaMascot: React.FC<MamaMascotProps> = ({
               role="img"
               aria-label={style.mamaName}
             >
-              {/* Regional Halo */}
               <circle
                 cx="80"
                 cy="80"
@@ -211,7 +230,6 @@ export const MamaMascot: React.FC<MamaMascotProps> = ({
                 </g>
               )}
 
-              {/* Soft Hair Frame */}
               <ellipse cx="80" cy="76" rx="48" ry="46" fill="#2D1B14" />
 
               {/* Regional Sari / Kurti & Pallu / Dupatta Drape */}
@@ -232,16 +250,14 @@ export const MamaMascot: React.FC<MamaMascotProps> = ({
                 strokeLinecap="round"
               />
 
-              {/* Warm Neck & Face */}
               <ellipse cx="80" cy="82" rx="38" ry="36" fill="#F2BE9B" />
 
-              {/* Hair Parting Swoop */}
               <path
                 d="M42 74 C48 44, 78 44, 80 54 C82 44, 112 44, 118 74 C108 58, 92 56, 80 60 C68 56, 52 58, 42 74 Z"
                 fill="#2D1B14"
               />
 
-              {/* Regional Jewelry: Jhumka / Studs / Maharashtrian Nath */}
+              {/* Regional Jewelry */}
               {style.jewelry === 'jhumka' ? (
                 <g data-jewelry="jhumka">
                   <circle cx="41" cy="86" r="3.5" fill="#FFD54F" />
@@ -271,7 +287,7 @@ export const MamaMascot: React.FC<MamaMascotProps> = ({
                 </g>
               )}
 
-              {/* Regional Bindi: Chandrakor / Kungumam / Bottu / Round / Tiny */}
+              {/* Regional Bindi */}
               {style.bindiStyle === 'chandrakor' && (
                 <path
                   data-bindi="chandrakor"
@@ -326,8 +342,14 @@ export const MamaMascot: React.FC<MamaMascotProps> = ({
                 strokeLinecap="round"
               />
 
-              {/* Expressive Female Eyes with Soft Eyelashes */}
-              {state === 'soft_wrap_wave' ? (
+              {/* Expressive Female Eyes (Playful Wink on Poke!) */}
+              {giggling ? (
+                <>
+                  <path d="M57 81 Q64 76 71 81" fill="none" stroke="#2D1B14" strokeWidth="3.2" strokeLinecap="round" />
+                  <circle cx="96" cy="81" r="4.4" fill="#2D1B14" />
+                  <circle cx="97.5" cy="79.5" r="1.5" fill="#FFFFFF" />
+                </>
+              ) : state === 'soft_wrap_wave' ? (
                 <>
                   <path d="M57 81 Q64 86 71 81" fill="none" stroke="#2D1B14" strokeWidth="3" strokeLinecap="round" />
                   <path d="M89 81 Q96 86 103 81" fill="none" stroke="#2D1B14" strokeWidth="3" strokeLinecap="round" />
@@ -347,8 +369,8 @@ export const MamaMascot: React.FC<MamaMascotProps> = ({
               )}
 
               {/* Warm Cheeks */}
-              <ellipse cx="54" cy="91" rx="6" ry="3.4" fill="#F48FB1" opacity="0.52" />
-              <ellipse cx="106" cy="91" rx="6" ry="3.4" fill="#F48FB1" opacity="0.52" />
+              <ellipse cx="54" cy="91" rx="6.5" ry="3.6" fill="#F48FB1" opacity={giggling ? '0.8' : '0.52'} />
+              <ellipse cx="106" cy="91" rx="6.5" ry="3.6" fill="#F48FB1" opacity={giggling ? '0.8' : '0.52'} />
 
               {/* Animated Lip-Sync Mouth Visemes */}
               {state === 'speaking' ? (
@@ -376,7 +398,7 @@ export const MamaMascot: React.FC<MamaMascotProps> = ({
                     strokeLinecap="round"
                   />
                 )
-              ) : state === 'encouraging' ? (
+              ) : state === 'encouraging' || giggling ? (
                 <path d="M68 96 Q80 109 92 96 Z" fill="#AD1457" />
               ) : (
                 <path
@@ -388,11 +410,11 @@ export const MamaMascot: React.FC<MamaMascotProps> = ({
                 />
               )}
 
-              {(state === 'soft_wrap_wave' || state === 'encouraging') && (
+              {(state === 'soft_wrap_wave' || state === 'encouraging' || giggling) && (
                 <g transform="translate(116, 98)">
                   <circle cx="10" cy="10" r="10" fill="#F2BE9B" stroke="#D7A17E" strokeWidth="2" />
                   <text x="3" y="15" fontSize="13">
-                    👋
+                    {giggling ? '🤭' : '👋'}
                   </text>
                 </g>
               )}
@@ -401,10 +423,16 @@ export const MamaMascot: React.FC<MamaMascotProps> = ({
         </div>
 
         {/* Mama Name Pill + Voice Wave / Short 1-Line Prompt */}
-        <div className="min-w-0">
-          <div className="inline-flex items-center gap-2 rounded-full px-3 py-1 border bg-amber-50/90 border-amber-200">
+        <div className="min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={() => {
+              soundSynth.playTap();
+              onTapSpeak?.();
+            }}
+            className="inline-flex items-center gap-2 rounded-full px-3 py-1 border bg-amber-50/90 hover:bg-amber-100 border-amber-200 cursor-pointer"
+          >
             <span className="text-sm font-extrabold text-slate-900">{style.mamaName}</span>
-            {/* Animated Audio Wave Bars */}
             <span className="inline-flex items-end gap-0.5 h-4" aria-hidden="true">
               {[0, 1, 2, 3].map((barIdx) => (
                 <motion.span
@@ -423,16 +451,15 @@ export const MamaMascot: React.FC<MamaMascotProps> = ({
                 />
               ))}
             </span>
-          </div>
+          </button>
 
-          {/* Age 4: Voice-first wave pill (text hidden unless tiny toggle tapped). Age 5-6: Short 1-line prompt in languageTag ONLY */}
           {isAge4 ? (
             showAge4Caption && (
               <p
                 data-testid="mama-prompt-text"
-                className="mt-1.5 text-sm font-bold text-slate-800 line-clamp-1"
+                className="mt-1.5 text-sm font-bold text-slate-800 line-clamp-2"
               >
-                {promptText}
+                {displayedText}
               </p>
             )
           ) : (
@@ -440,14 +467,28 @@ export const MamaMascot: React.FC<MamaMascotProps> = ({
               data-testid="mama-prompt-text"
               className="mt-1.5 text-base sm:text-xl font-extrabold text-slate-900 leading-snug line-clamp-2"
             >
-              {promptText}
+              {displayedText}
             </p>
           )}
         </div>
       </div>
 
-      {/* Right Action Buttons: Optional tiny caption toggle for Age 4 + Mute Toggle */}
+      {/* Right Action Buttons: Speaker Replay + Optional Age 4 Caption Toggle + Mute Toggle */}
       <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          data-testid="mama-repeat-prompt-btn"
+          aria-label="Replay Prompt"
+          onClick={() => {
+            navigator.vibrate?.(15);
+            soundSynth.playTap();
+            onTapSpeak?.();
+          }}
+          className="w-10 h-10 rounded-full bg-amber-50 hover:bg-amber-100 border-2 border-amber-200 flex items-center justify-center text-amber-800 transition cursor-pointer"
+        >
+          <RotateCw className="w-4 h-4 stroke-[2.5]" />
+        </button>
+
         {isAge4 && (
           <button
             type="button"

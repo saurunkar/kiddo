@@ -20,12 +20,14 @@ import io
 import logging
 import math
 import os
+import re
 import struct
 import threading
 import wave
 from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Callable
+from xml.sax.saxutils import escape as xml_escape
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -59,7 +61,7 @@ CLOUD_TTS_FEMALE_VOICES: dict[str, CloudTtsFemaleVoiceSpec] = {
         voice_name="mr-IN-Wavenet-A",
         ssml_gender="FEMALE",
         pitch=1.0,
-        speaking_rate=0.88,
+        speaking_rate=0.86,
         chime_hz=440.0,
     ),
     LanguageTag.MINGLISH.value: CloudTtsFemaleVoiceSpec(
@@ -67,7 +69,7 @@ CLOUD_TTS_FEMALE_VOICES: dict[str, CloudTtsFemaleVoiceSpec] = {
         voice_name="mr-IN-Wavenet-C",
         ssml_gender="FEMALE",
         pitch=2.2,
-        speaking_rate=0.89,
+        speaking_rate=0.87,
         chime_hz=466.16,
     ),
     LanguageTag.HI_IN.value: CloudTtsFemaleVoiceSpec(
@@ -75,7 +77,7 @@ CLOUD_TTS_FEMALE_VOICES: dict[str, CloudTtsFemaleVoiceSpec] = {
         voice_name="hi-IN-Neural2-A",
         ssml_gender="FEMALE",
         pitch=0.8,
-        speaking_rate=0.88,
+        speaking_rate=0.86,
         chime_hz=493.88,
     ),
     LanguageTag.HINGLISH.value: CloudTtsFemaleVoiceSpec(
@@ -83,7 +85,7 @@ CLOUD_TTS_FEMALE_VOICES: dict[str, CloudTtsFemaleVoiceSpec] = {
         voice_name="hi-IN-Neural2-D",
         ssml_gender="FEMALE",
         pitch=1.8,
-        speaking_rate=0.89,
+        speaking_rate=0.87,
         chime_hz=523.25,
     ),
     LanguageTag.TA_IN.value: CloudTtsFemaleVoiceSpec(
@@ -91,7 +93,7 @@ CLOUD_TTS_FEMALE_VOICES: dict[str, CloudTtsFemaleVoiceSpec] = {
         voice_name="ta-IN-Wavenet-A",
         ssml_gender="FEMALE",
         pitch=1.0,
-        speaking_rate=0.88,
+        speaking_rate=0.86,
         chime_hz=554.37,
     ),
     LanguageTag.TANGLISH.value: CloudTtsFemaleVoiceSpec(
@@ -99,7 +101,7 @@ CLOUD_TTS_FEMALE_VOICES: dict[str, CloudTtsFemaleVoiceSpec] = {
         voice_name="ta-IN-Wavenet-C",
         ssml_gender="FEMALE",
         pitch=2.0,
-        speaking_rate=0.89,
+        speaking_rate=0.87,
         chime_hz=587.33,
     ),
     LanguageTag.TE_IN.value: CloudTtsFemaleVoiceSpec(
@@ -107,7 +109,7 @@ CLOUD_TTS_FEMALE_VOICES: dict[str, CloudTtsFemaleVoiceSpec] = {
         voice_name="te-IN-Standard-A",
         ssml_gender="FEMALE",
         pitch=0.6,
-        speaking_rate=0.88,
+        speaking_rate=0.86,
         chime_hz=622.25,
     ),
     LanguageTag.TINGLISH.value: CloudTtsFemaleVoiceSpec(
@@ -115,7 +117,7 @@ CLOUD_TTS_FEMALE_VOICES: dict[str, CloudTtsFemaleVoiceSpec] = {
         voice_name="te-IN-Standard-A",
         ssml_gender="FEMALE",
         pitch=2.2,
-        speaking_rate=0.93,
+        speaking_rate=0.90,
         chime_hz=659.25,
     ),
     LanguageTag.EN_IN.value: CloudTtsFemaleVoiceSpec(
@@ -123,7 +125,7 @@ CLOUD_TTS_FEMALE_VOICES: dict[str, CloudTtsFemaleVoiceSpec] = {
         voice_name="en-IN-Neural2-A",
         ssml_gender="FEMALE",
         pitch=1.0,
-        speaking_rate=0.88,
+        speaking_rate=0.86,
         chime_hz=698.46,
     ),
 }
@@ -216,14 +218,27 @@ def _fetch_adc_access_token() -> str:
     return str(creds.token or "")
 
 
-def _synthesize_via_cloud_tts(
-    text: str,
+_SSML_PAUSE_PUNCT_RE = re.compile(r"([!?—,।.])(\s+)")
+
+
+def build_expressive_mama_ssml(text: str) -> str:
+    """Build safe, valid SSML with natural 220ms phrase pauses and warm child prosody."""
+    escaped = xml_escape(" ".join(text.replace("\x00", "").split()).strip(), {'"': "&quot;", "'": "&apos;"})
+    paused = _SSML_PAUSE_PUNCT_RE.sub(r'\1<break time="220ms"/>\2', escaped)
+    if '<break time="220ms"/>' not in paused:
+        paused = f'{paused}<break time="220ms"/>'
+    return f'<speak><prosody rate="92%" pitch="+1.5st">{paused}</prosody></speak>'
+
+
+def _post_cloud_tts_request(
+    input_obj: dict[str, str],
     spec: CloudTtsFemaleVoiceSpec,
     *,
     config: AppConfig,
-) -> tuple[bytes, str] | None:
+    token: str | None,
+) -> tuple[int, dict[str, Any]]:
     payload: dict[str, Any] = {
-        "input": {"text": text},
+        "input": input_obj,
         "voice": {
             "languageCode": spec.language_code,
             "name": spec.voice_name,
@@ -235,29 +250,53 @@ def _synthesize_via_cloud_tts(
             "pitch": spec.pitch,
         },
     }
-
     if _cloud_tts_transport_override is not None:
-        status_code, data = _cloud_tts_transport_override(
+        return _cloud_tts_transport_override(
             CLOUD_TTS_ENDPOINT,
             payload,
             {"Content-Type": "application/json", "x-goog-user-project": config.gcp_project},
         )
-    else:
+    if not token:
+        return 401, {}
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+        "x-goog-user-project": config.gcp_project,
+    }
+    with httpx.Client(timeout=8.0) as client:
+        resp = client.post(CLOUD_TTS_ENDPOINT, json=payload, headers=headers)
+        return resp.status_code, (resp.json() if resp.status_code == 200 else {})
+
+
+def _synthesize_via_cloud_tts(
+    text: str,
+    spec: CloudTtsFemaleVoiceSpec,
+    *,
+    config: AppConfig,
+) -> tuple[bytes, str] | None:
+    token: str | None = None
+    if _cloud_tts_transport_override is None:
         token = _fetch_adc_access_token()
         if not token:
             return None
-        headers = {
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-            "x-goog-user-project": config.gcp_project,
-        }
-        with httpx.Client(timeout=8.0) as client:
-            resp = client.post(CLOUD_TTS_ENDPOINT, json=payload, headers=headers)
-            status_code = resp.status_code
-            data = resp.json() if status_code == 200 else {}
 
+    ssml_text = build_expressive_mama_ssml(text)
+    status_code, data = _post_cloud_tts_request(
+        {"ssml": ssml_text},
+        spec,
+        config=config,
+        token=token,
+    )
+    if status_code != 200:
+        status_code, data = _post_cloud_tts_request(
+            {"text": text},
+            spec,
+            config=config,
+            token=token,
+        )
     if status_code != 200:
         return None
+
     audio_b64 = data.get("audioContent")
     if not isinstance(audio_b64, str) or not audio_b64.strip():
         return None
