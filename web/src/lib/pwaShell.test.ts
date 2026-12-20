@@ -5,9 +5,11 @@ import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { resolveInitialBootstrapState } from '../App';
+import { ALL_LANGUAGES } from '../types/contracts';
 import { apiClient } from './apiClient';
 import { offlineCatalog } from './offlineCatalog';
 import { soundSynth } from './soundSynth';
+import { voicePlayer } from './voicePlayer';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -312,5 +314,186 @@ describe('PWA static shell & Service Worker security rules', () => {
     });
     assert.equal(onlineUnauthed.authState.offlinePreview, false);
     assert.equal(onlineUnauthed.surfaceMode, 'parent');
+  });
+});
+
+describe('voicePlayer regional female voice selection & emergency pack purity', () => {
+  it('never selects male OS voices (Manohar, Madhur, Valluvar, Ravi, Hemant) and prioritizes regional female voices', () => {
+    const makeVoice = (name: string, lang: string): SpeechSynthesisVoice =>
+      ({
+        name,
+        voiceURI: name,
+        lang,
+        localService: true,
+        default: false,
+      }) as SpeechSynthesisVoice;
+
+    const maleOnlyVoices: SpeechSynthesisVoice[] = [
+      makeVoice('Microsoft Manohar Online (Natural) - Marathi (India)', 'mr-IN'),
+      makeVoice('Microsoft Madhur Online (Natural) - Hindi (India)', 'hi-IN'),
+      makeVoice('Microsoft Valluvar Online (Natural) - Tamil (India)', 'ta-IN'),
+      makeVoice('Microsoft Mohan Online (Natural) - Telugu (India)', 'te-IN'),
+      makeVoice('Microsoft Ravi - English (India)', 'en-IN'),
+      makeVoice('Microsoft Prabhat Online - English (India)', 'en-IN'),
+      makeVoice('Google UK English Male', 'en-GB'),
+    ];
+
+    for (const lang of ALL_LANGUAGES) {
+      assert.equal(
+        voicePlayer.selectFemaleBrowserVoice(maleOnlyVoices, lang),
+        null,
+        `Expected null when only male OS voices are installed for ${lang}`
+      );
+    }
+
+    const mixedVoices: SpeechSynthesisVoice[] = [
+      ...maleOnlyVoices,
+      makeVoice('Microsoft Aarohi Online (Natural) - Marathi (India)', 'mr-IN'),
+      makeVoice('Microsoft Swara Online (Natural) - Hindi (India)', 'hi-IN'),
+      makeVoice('Microsoft Pallavi Online (Natural) - Tamil (India)', 'ta-IN'),
+      makeVoice('Microsoft Shruti Online (Natural) - Telugu (India)', 'te-IN'),
+      makeVoice('Microsoft Neerja Online (Natural) - English (India)', 'en-IN'),
+    ];
+
+    assert.match(
+      voicePlayer.selectFemaleBrowserVoice(mixedVoices, 'mr-IN')?.name ?? '',
+      /Aarohi/
+    );
+    assert.match(
+      voicePlayer.selectFemaleBrowserVoice(mixedVoices, 'minglish')?.name ?? '',
+      /Aarohi/
+    );
+    assert.match(
+      voicePlayer.selectFemaleBrowserVoice(mixedVoices, 'hi-IN')?.name ?? '',
+      /Swara/
+    );
+    assert.match(
+      voicePlayer.selectFemaleBrowserVoice(mixedVoices, 'ta-IN')?.name ?? '',
+      /Pallavi/
+    );
+    assert.match(
+      voicePlayer.selectFemaleBrowserVoice(mixedVoices, 'te-IN')?.name ?? '',
+      /Shruti/
+    );
+    assert.match(
+      voicePlayer.selectFemaleBrowserVoice(mixedVoices, 'en-IN')?.name ?? '',
+      /Neerja/
+    );
+  });
+
+  it('provides pure, concise 9-language emergency offline prompts with zero Hindi leaks in Marathi/Tamil/Telugu/English', async () => {
+    globalThis.fetch = (async () => new Response('Offline', { status: 503 })) as typeof fetch;
+    const emergency = await offlineCatalog.getPack(4, 1);
+
+    const hindiForbiddenInMarathi = [
+      'चलो',
+      'गिनो',
+      'गिनें',
+      'पीला',
+      'पीले',
+      'हरा',
+      'हरे',
+      'कौन',
+      'शाबाश',
+      'बोले',
+    ];
+
+    for (const scene of emergency.scenes) {
+      for (const lang of ALL_LANGUAGES) {
+        const prompt = scene.localized_prompts[lang];
+        assert.ok(prompt && prompt.length > 0, `Missing ${lang} prompt in ${scene.scene_id}`);
+        const stripped = prompt.replace(/\{\{CHILD_NAME\}\}/g, '').trim();
+        if (lang === 'mr-IN') {
+          assert.equal(/[A-Za-z]/.test(stripped), false, `Latin leak in mr-IN: ${prompt}`);
+          for (const bad of hindiForbiddenInMarathi) {
+            assert.equal(stripped.includes(bad), false, `Hindi word ${bad} in mr-IN: ${prompt}`);
+          }
+        }
+        if (lang === 'ta-IN') {
+          assert.equal(/[A-Za-z\u0900-\u097F\u0C00-\u0C7F]/.test(stripped), false);
+        }
+        if (lang === 'te-IN') {
+          assert.equal(/[A-Za-z\u0900-\u097F\u0B80-\u0BFF]/.test(stripped), false);
+        }
+        if (lang === 'en-IN') {
+          assert.equal(/[\u0900-\u0DFF]/.test(stripped), false);
+          assert.equal(/namaste|shabash/i.test(stripped), false);
+        }
+      }
+    }
+  });
+
+  it('fetches POST /v1/public/tts, caches audio Blobs in memory, animates visemes, and honors mute', async () => {
+    let ttsFetchCount = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === '/v1/public/tts' && init?.method === 'POST') {
+        ttsFetchCount += 1;
+        return new Response(new Uint8Array([82, 73, 70, 70, 1, 2, 3, 4]), {
+          status: 200,
+          headers: { 'content-type': 'audio/wav' },
+        });
+      }
+      return new Response('Not found', { status: 404 });
+    }) as typeof fetch;
+
+    class MockAudioElement {
+      public src: string;
+      public currentTime = 0;
+      public onended: (() => void) | null = null;
+      public onerror: (() => void) | null = null;
+      constructor(src = '') {
+        this.src = src;
+      }
+      public async play(): Promise<void> {
+        setTimeout(() => {
+          this.onended?.();
+        }, 15);
+      }
+      public pause(): void {}
+    }
+
+    const g = globalThis as unknown as { Audio?: unknown };
+    const prevAudio = g.Audio;
+    g.Audio = MockAudioElement;
+
+    try {
+      const states: string[] = [];
+      const visemes: number[] = [];
+      let doneCalls = 0;
+
+      await voicePlayer.speak({
+        text: 'नमस्कार अनन्या! तीन आंबे मोजूया.',
+        languageTag: 'mr-IN',
+        onStateChange: (s) => states.push(s),
+        onVisemeLevel: (v) => visemes.push(v),
+        onDone: () => {
+          doneCalls += 1;
+        },
+      });
+
+      assert.equal(ttsFetchCount, 1);
+      assert.deepEqual(states, ['speaking', 'idle']);
+      assert.ok(visemes.some((v) => v > 0));
+      assert.equal(visemes[visemes.length - 1], 0);
+      assert.equal(doneCalls, 1);
+
+      // Second call for identical (languageTag, text) hits in-memory cache without network call
+      await voicePlayer.speak({
+        text: 'नमस्कार अनन्या! तीन आंबे मोजूया.',
+        languageTag: 'mr-IN',
+      });
+      assert.equal(ttsFetchCount, 1);
+
+      // Muted state skips playback cleanly
+      soundSynth.toggleMute();
+      await voicePlayer.speak({
+        text: 'Hello Aarav! Tap three mangoes.',
+        languageTag: 'en-IN',
+      });
+      assert.equal(ttsFetchCount, 1);
+    } finally {
+      g.Audio = prevAudio;
+      voicePlayer.stop();
+    }
   });
 });

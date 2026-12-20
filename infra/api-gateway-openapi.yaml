@@ -32,6 +32,35 @@ securityDefinitions:
     x-google-audiences: "gdp-event-hrtrj7"
 
 paths:
+  /v1/public/client-config:
+    get:
+      summary: Fetch public non-secret PWA runtime configuration
+      operationId: getPublicClientConfig
+      security: []
+      responses:
+        "200":
+          description: Public client configuration payload
+
+  /v1/public/tts:
+    post:
+      summary: Synthesize short cozy regional female Mama curriculum TTS audio
+      operationId: synthesizePublicCurriculumTts
+      security: []
+      produces:
+        - audio/mpeg
+        - audio/wav
+        - application/json
+      x-google-backend:
+        address: https://mama-api-5aoqo4q5mq-el.a.run.app
+        jwt_audience: https://mama-api-5aoqo4q5mq-el.a.run.app
+        path_translation: APPEND_PATH_TO_ADDRESS
+        deadline: 15.0
+      responses:
+        "200":
+          description: Synthesized MP3 or WAV audio stream
+        "429":
+          description: Rate limit exceeded
+
   /v1/auth/totp/enroll:
     post:
       summary: Enroll RFC 6238 Google Authenticator TOTP for a parent family account

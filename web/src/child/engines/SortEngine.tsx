@@ -1,26 +1,26 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import type { PackScene, SortSpec } from '../../types/contracts';
+import type { AgeYears, LanguageTag, PackScene, SortSpec } from '../../types/contracts';
 import { soundSynth } from '../../lib/soundSynth';
+import { voicePlayer } from '../../lib/voicePlayer';
 import { describeBucketVisual, describeItemVisual } from '../curriculumMeta';
+import { HandHintOverlay } from '../HandHintOverlay';
 
 export interface SortEngineProps {
   scene: PackScene;
   themeId?: string | null;
+  ageYears?: AgeYears;
+  languageTag?: LanguageTag;
   disabled?: boolean;
   onGentleRetry: (cue: string) => void;
   onComplete: () => void;
 }
 
-const BASKET_COLORS = [
-  { bg: '#FFF8E1', border: '#FFB300', headerBg: '#FFE082', text: '#BF360C' },
-  { bg: '#E8F5E9', border: '#66BB6A', headerBg: '#C8E6C9', text: '#1B5E20' },
-  { bg: '#E3F2FD', border: '#42A5F5', headerBg: '#BBDEFB', text: '#0D47A1' },
-];
-
 export const SortEngine: React.FC<SortEngineProps> = ({
   scene,
   themeId,
+  ageYears = 5,
+  languageTag = 'en-IN',
   disabled = false,
   onGentleRetry,
   onComplete,
@@ -38,16 +38,22 @@ export const SortEngine: React.FC<SortEngineProps> = ({
         guava: 'green',
         grapes: 'green',
       },
-      gentle_retry_cue: 'Let us look closely at the shape and color together!',
     };
   }, [scene.interaction_spec]);
 
   const allItems = useMemo(() => Object.keys(spec.item_bucket_map), [spec.item_bucket_map]);
+  const isAge4 = ageYears === 4;
 
   const [sortedItems, setSortedItems] = useState<Record<string, string>>({});
   const [selectedItem, setSelectedItem] = useState<string | null>(null);
-  const [dragging, setDragging] = useState<{ item: string; x: number; y: number; pointerId: number } | null>(null);
+  const [dragging, setDragging] = useState<{
+    item: string;
+    x: number;
+    y: number;
+    pointerId: number;
+  } | null>(null);
   const [hoveredBucket, setHoveredBucket] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
   const [completed, setCompleted] = useState(false);
 
   const bucketRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -58,6 +64,7 @@ export const SortEngine: React.FC<SortEngineProps> = ({
     setSelectedItem(null);
     setDragging(null);
     setHoveredBucket(null);
+    setRetryCount(0);
     setCompleted(false);
   }, [scene.scene_id]);
 
@@ -81,9 +88,13 @@ export const SortEngine: React.FC<SortEngineProps> = ({
   const trySortIntoBucket = (itemId: string, bucketId: string) => {
     if (disabled || completed) return;
     const correctBucket = spec.item_bucket_map[itemId];
+    const bucketMeta = describeBucketVisual(bucketId, languageTag);
+
     if (correctBucket === bucketId) {
       navigator.vibrate?.(20);
       soundSynth.playSuccess();
+      void voicePlayer.speak({ text: bucketMeta.spokenWord, languageTag });
+
       const next = { ...sortedItems, [itemId]: bucketId };
       setSortedItems(next);
       setSelectedItem(null);
@@ -96,31 +107,33 @@ export const SortEngine: React.FC<SortEngineProps> = ({
       }
     } else {
       navigator.vibrate?.(15);
+      setRetryCount((c) => c + 1);
       soundSynth.playGentleRetry();
-      onGentleRetry(
-        spec.gentle_retry_cue ?? 'Let us look closely at the shape and color together.',
-      );
+      onGentleRetry('');
     }
   };
 
   const remainingItems = allItems.filter((id) => !sortedItems[id]);
-  const dragVisual = dragging ? describeItemVisual(dragging.item, themeId) : null;
+  const dragVisual = dragging
+    ? describeItemVisual(dragging.item, themeId, languageTag)
+    : null;
 
   return (
     <div
       data-testid="sort-engine"
-      className="w-full flex flex-col gap-4 select-none"
+      className="relative w-full flex flex-col gap-4 select-none"
       style={{ touchAction: 'none' }}
     >
-      {/* Multi-Basket Sorting Row with Spring Animations & Bilingual Labels */}
+      <HandHintOverlay mode="drag" sceneKey={scene.scene_id} retrySignal={retryCount} />
+
+      {/* Color-Matched Picture Baskets */}
       <div
         className={`grid gap-4 ${
-          spec.buckets.length >= 3 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'
+          spec.buckets.length >= 3 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2'
         }`}
       >
-        {spec.buckets.map((bucketId, idx) => {
-          const bMeta = describeBucketVisual(bucketId);
-          const palette = BASKET_COLORS[idx % BASKET_COLORS.length];
+        {spec.buckets.map((bucketId) => {
+          const bMeta = describeBucketVisual(bucketId, languageTag);
           const itemsInBucket = allItems.filter((id) => sortedItems[id] === bucketId);
           const isReadyTarget = hoveredBucket === bucketId || Boolean(selectedItem);
 
@@ -136,83 +149,66 @@ export const SortEngine: React.FC<SortEngineProps> = ({
               onClick={() => {
                 if (selectedItem) {
                   trySortIntoBucket(selectedItem, bucketId);
+                } else {
+                  soundSynth.playTap();
+                  void voicePlayer.speak({ text: bMeta.spokenWord, languageTag });
                 }
               }}
-              className={`min-h-[154px] rounded-3xl p-4 border-4 shadow-sm flex flex-col justify-between transition cursor-pointer ${
+              className={`min-h-[156px] rounded-3xl p-4 border-4 shadow-sm flex flex-col items-center justify-between transition cursor-pointer ${
                 isReadyTarget ? 'ring-4 ring-amber-200/80' : ''
               }`}
               style={{
-                backgroundColor: palette.bg,
-                borderColor: palette.border,
+                backgroundColor: bMeta.bgTint,
+                borderColor: bMeta.borderHex,
               }}
             >
-              {/* Bilingual Basket Label Header */}
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <span
-                    className="w-10 h-10 rounded-2xl flex items-center justify-center text-xl shadow-2xs"
-                    style={{ backgroundColor: palette.headerBg }}
-                  >
-                    {bMeta.emoji}
-                  </span>
-                  <div className="text-left">
-                    <h3
-                      className="text-base font-extrabold leading-tight"
-                      style={{ color: palette.text }}
-                    >
-                      {bMeta.label}
-                    </h3>
-                    <p className="text-xs font-bold text-slate-700">{bMeta.subLabel}</p>
-                  </div>
-                </div>
-
-                <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-xs font-extrabold text-slate-700">
-                  {itemsInBucket.length}
+              {/* Huge Basket Icon + 1-Word Localized Label (Age 5-6 ONLY) */}
+              <div className="flex flex-col items-center">
+                <span className={isAge4 ? 'text-5xl' : 'text-4xl'} aria-hidden="true">
+                  {bMeta.emoji}
                 </span>
+                {!isAge4 && (
+                  <h3
+                    className="mt-1 text-base sm:text-lg font-extrabold leading-tight"
+                    style={{ color: bMeta.textHex }}
+                  >
+                    {bMeta.label}
+                  </h3>
+                )}
               </div>
 
-              {/* Collected Items inside Basket */}
-              <div className="mt-3 min-h-[54px] rounded-2xl bg-white/80 border border-white p-2 flex flex-wrap items-center gap-2">
-                {itemsInBucket.length === 0 ? (
-                  <span className="text-xs font-semibold text-slate-500 mx-auto">
-                    {selectedItem ? 'Tap basket to drop here!' : 'Drop matching pieces here'}
-                  </span>
-                ) : (
-                  itemsInBucket.map((itemId) => {
-                    const vis = describeItemVisual(itemId, themeId);
-                    return (
-                      <motion.span
-                        key={itemId}
-                        initial={{ scale: 0.4, y: -12 }}
-                        animate={{ scale: 1, y: 0 }}
-                        transition={{ type: 'spring', stiffness: 360, damping: 18 }}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-white border border-emerald-300 px-3 py-1 text-xs font-extrabold text-slate-800 shadow-2xs"
-                      >
-                        <span>{vis.emoji}</span>
-                        <span>{vis.label}</span>
-                      </motion.span>
-                    );
-                  })
-                )}
+              {/* Collected Items Inside Basket */}
+              <div className="mt-2 w-full min-h-[56px] rounded-2xl bg-white/85 border border-white p-2 flex flex-wrap items-center justify-center gap-2">
+                {itemsInBucket.map((itemId) => {
+                  const vis = describeItemVisual(itemId, themeId, languageTag);
+                  return (
+                    <motion.span
+                      key={itemId}
+                      initial={{ scale: 0.4, y: -12 }}
+                      animate={{ scale: 1, y: 0 }}
+                      transition={{ type: 'spring', stiffness: 360, damping: 18 }}
+                      className="inline-flex items-center gap-1 rounded-full bg-white border-2 border-emerald-300 px-2.5 py-1 text-xl shadow-2xs"
+                    >
+                      <span>{vis.emoji}</span>
+                      {!isAge4 && (
+                        <span className="text-xs font-extrabold text-slate-800">
+                          {vis.label}
+                        </span>
+                      )}
+                    </motion.span>
+                  );
+                })}
               </div>
             </motion.div>
           );
         })}
       </div>
 
-      {/* Unsorted Tactile Items Tray */}
+      {/* Unsorted Picture Items Tray (Zero Multi-Word Instruction Banners!) */}
       <div className="bg-white/95 rounded-3xl border-2 border-slate-200 p-4">
-        <p className="text-center text-xs font-bold text-slate-600 mb-3">
-          {remainingItems.length === 0
-            ? '🌟 Shabash! Every basket is neatly sorted!'
-            : selectedItem
-              ? '👆 Tap the matching basket above!'
-              : '🧺 Slide or tap an item below to sort it into a basket'}
-        </p>
-
-        <div className="flex flex-wrap items-center justify-center gap-3">
+        <div className="flex flex-wrap items-center justify-center gap-3.5 min-h-[88px]">
           {remainingItems.map((itemId) => {
-            const vis = describeItemVisual(itemId, themeId);
+            const vis = describeItemVisual(itemId, themeId, languageTag);
             const isSelected = selectedItem === itemId;
             const isDragged = dragging?.item === itemId;
 
@@ -222,6 +218,7 @@ export const SortEngine: React.FC<SortEngineProps> = ({
                 layout
                 role="button"
                 tabIndex={0}
+                aria-label={vis.spokenWord}
                 data-testid={`sort-item-${itemId}`}
                 style={{ touchAction: 'none' }}
                 transition={{ type: 'spring', stiffness: 320, damping: 24 }}
@@ -229,6 +226,7 @@ export const SortEngine: React.FC<SortEngineProps> = ({
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     soundSynth.playTap();
+                    void voicePlayer.speak({ text: vis.spokenWord, languageTag });
                     setSelectedItem((prev) => (prev === itemId ? null : itemId));
                   }
                 }}
@@ -262,6 +260,7 @@ export const SortEngine: React.FC<SortEngineProps> = ({
                     trySortIntoBucket(itemId, targetBucket);
                   } else if (dist < 14) {
                     soundSynth.playTap();
+                    void voicePlayer.speak({ text: vis.spokenWord, languageTag });
                     setSelectedItem((prev) => (prev === itemId ? null : itemId));
                   }
                 }}
@@ -270,7 +269,7 @@ export const SortEngine: React.FC<SortEngineProps> = ({
                   setHoveredBucket(null);
                   startPointRef.current = null;
                 }}
-                className={`rounded-2xl px-4 py-3 border-3 shadow-sm flex items-center gap-2.5 cursor-grab active:cursor-grabbing ${
+                className={`min-w-[100px] min-h-[100px] rounded-3xl px-4 py-3 border-4 shadow-sm flex flex-col items-center justify-center gap-1.5 cursor-grab active:cursor-grabbing ${
                   isDragged
                     ? 'opacity-40 scale-95 bg-amber-50 border-amber-400'
                     : isSelected
@@ -279,18 +278,21 @@ export const SortEngine: React.FC<SortEngineProps> = ({
                 }`}
               >
                 {vis.spritePath ? (
-                  <img src={vis.spritePath} alt="" className="w-8 h-8 object-contain" />
+                  <img
+                    src={vis.spritePath}
+                    alt=""
+                    className={isAge4 ? 'w-15 h-15 object-contain' : 'w-11 h-11 object-contain'}
+                  />
                 ) : (
-                  <span className="text-2xl">{vis.emoji}</span>
+                  <span className={isAge4 ? 'text-5xl' : 'text-4xl'} aria-hidden="true">
+                    {vis.emoji}
+                  </span>
                 )}
-                <div className="text-left">
-                  <p className="text-sm font-extrabold text-slate-900 leading-tight">
+                {!isAge4 && (
+                  <span className="text-sm font-extrabold text-slate-900 leading-tight">
                     {vis.label}
-                  </p>
-                  <p className="text-[11px] font-semibold text-slate-500">
-                    {vis.bilingualHint}
-                  </p>
-                </div>
+                  </span>
+                )}
               </motion.div>
             );
           })}
@@ -301,11 +303,13 @@ export const SortEngine: React.FC<SortEngineProps> = ({
       {dragging && dragVisual && (
         <div
           aria-hidden="true"
-          className="fixed z-50 pointer-events-none -translate-x-1/2 -translate-y-1/2 rounded-full bg-white border-3 border-amber-400 shadow-xl px-4 py-2 flex items-center gap-2"
+          className="fixed z-50 pointer-events-none -translate-x-1/2 -translate-y-1/2 rounded-3xl bg-white border-4 border-amber-400 shadow-xl p-3 flex flex-col items-center gap-1"
           style={{ left: dragging.x, top: dragging.y }}
         >
-          <span className="text-xl">{dragVisual.emoji}</span>
-          <span className="text-sm font-extrabold text-slate-900">{dragVisual.label}</span>
+          <span className="text-4xl">{dragVisual.emoji}</span>
+          {!isAge4 && (
+            <span className="text-xs font-extrabold text-slate-900">{dragVisual.label}</span>
+          )}
         </div>
       )}
     </div>

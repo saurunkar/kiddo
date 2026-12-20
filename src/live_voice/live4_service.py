@@ -34,7 +34,19 @@ CONSTRAINED_WS_URL = (
     "wss://generativelanguage.googleapis.com/ws/"
     "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained"
 )
-PRESET_VOICE_NAME = "Fola"
+FEMALE_VOICE_BY_LANGUAGE: dict[str, str] = {
+    LanguageTag.MR_IN.value: "Aoede",
+    LanguageTag.MINGLISH.value: "Leda",
+    LanguageTag.HI_IN.value: "Kore",
+    LanguageTag.HINGLISH.value: "Zephyr",
+    LanguageTag.TA_IN.value: "Callirrhoe",
+    LanguageTag.TANGLISH.value: "Despina",
+    LanguageTag.TE_IN.value: "Vindemiatrix",
+    LanguageTag.TINGLISH.value: "Autonoe",
+    LanguageTag.EN_IN.value: "Sulafat",
+}
+DEFAULT_FEMALE_VOICE_NAME = FEMALE_VOICE_BY_LANGUAGE[LanguageTag.EN_IN.value]
+PRESET_VOICE_NAME = DEFAULT_FEMALE_VOICE_NAME
 MAX_EPHEMERAL_TTL_SEC = 300
 HANDSHAKE_EXPIRE_SEC = 60
 MAX_NEW_SESSION_WINDOW_SEC = HANDSHAKE_EXPIRE_SEC
@@ -220,6 +232,12 @@ def _resolve_scene_prompt(child: ChildProfileV1, scene: PackScene) -> str:
     return scene.mama_prompt.replace("{{CHILD_NAME}}", child.display_name)
 
 
+def resolve_female_voice_name(language_tag: str | LanguageTag) -> str:
+    """Return the cozy female Gemini prebuilt voice assigned to language_tag."""
+    key = language_tag.value if isinstance(language_tag, LanguageTag) else str(language_tag)
+    return FEMALE_VOICE_BY_LANGUAGE.get(key, DEFAULT_FEMALE_VOICE_NAME)
+
+
 def _build_system_instruction_text(child: ChildProfileV1, scene: PackScene) -> str:
     preferred_keys = [lang.value for lang in child.preferred_languages]
     primary_key = preferred_keys[0] if preferred_keys else LanguageTag.EN_IN.value
@@ -233,7 +251,8 @@ def _build_system_instruction_text(child: ChildProfileV1, scene: PackScene) -> s
         else ""
     )
     return (
-        f"You are Mama, a gentle early-learning companion for a {child.age_years}-year-old child. "
+        f"You are Mama, a warm, cozy female early-learning companion for a {child.age_years}-year-old child. "
+        f"Always speak with a gentle, affectionate maternal female voice. "
         f"Current activity module: {scene.module.value}. "
         f"{lang_block}{extra_line}"
     )
@@ -271,6 +290,7 @@ def build_live4_setup(
     scene_prompt = _resolve_scene_prompt(child, scene)
     system_text = _build_system_instruction_text(child, scene)
     primary_lang = child.preferred_languages[0].value if child.preferred_languages else LanguageTag.EN_IN.value
+    voice_name = resolve_female_voice_name(primary_lang)
 
     setup: dict[str, Any] = {
         "model": LIVE_MODEL,
@@ -279,7 +299,7 @@ def build_live4_setup(
             "speech_config": {
                 "voice_config": {
                     "prebuilt_voice_config": {
-                        "voice_name": PRESET_VOICE_NAME,
+                        "voice_name": voice_name,
                     }
                 }
             },
@@ -291,7 +311,7 @@ def build_live4_setup(
         "speech_config": {
             "voice_config": {
                 "prebuilt_voice_config": {
-                    "voice_name": PRESET_VOICE_NAME,
+                    "voice_name": voice_name,
                 }
             }
         },
@@ -378,12 +398,19 @@ def _mint_ephemeral_token_via_genai(
     system_parts = setup.get("system_instruction", {}).get("parts", [])
     system_text = system_parts[0]["text"] if system_parts else ""
     thinking_level_str = setup.get("thinking_config", {}).get("thinking_level", "MINIMAL")
+    voice_name = (
+        setup.get("speech_config", {})
+        .get("voice_config", {})
+        .get("prebuilt_voice_config", {})
+        .get("voice_name")
+        or DEFAULT_FEMALE_VOICE_NAME
+    )
 
     live_config_kwargs: dict[str, Any] = {
         "response_modalities": [types.Modality.AUDIO],
         "speech_config": types.SpeechConfig(
             voice_config=types.VoiceConfig(
-                prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=PRESET_VOICE_NAME)
+                prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=voice_name)
             )
         ),
         "thinking_config": types.ThinkingConfig(

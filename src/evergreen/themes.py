@@ -1,4 +1,4 @@
-"""26 weekly Indian-grounded themes and 9-language greeting helpers for Mama."""
+"""26 weekly Indian-grounded themes and 100% language-pure 9-language prompt helpers."""
 
 from __future__ import annotations
 
@@ -25,6 +25,17 @@ class ThemeSpec:
     cause_effect_pair: tuple[str, str]
     emotion_habit_cue: str
     book_scavenger_cue: str
+
+
+@dataclass(frozen=True)
+class LocalizedThemeVocab:
+    """Single-word language-pure vocabulary slots for concise 4-8 word prompts."""
+
+    letter: str
+    word: str
+    motif: str
+    b0: str
+    b1: str
 
 
 THEMES: tuple[ThemeSpec, ...] = (
@@ -448,6 +459,318 @@ THEMES: tuple[ThemeSpec, ...] = (
 
 assert len(THEMES) == 26, f"Expected 26 themes, got {len(THEMES)}"
 
+# Compact 1-word localized vocabulary per theme across native Indic & English registers:
+# Tuple order: (mr-IN, hi-IN, ta-IN, te-IN, en-IN, minglish, hinglish, tanglish, tinglish)
+_RAW_THEME_VOCAB: dict[str, tuple[LocalizedThemeVocab, ...]] = {
+    "mandi_fruits": (
+        LocalizedThemeVocab("आ", "आंबा", "आंबे", "पिवळा", "हिरवा"),
+        LocalizedThemeVocab("आ", "आम", "आम", "पीला", "हरा"),
+        LocalizedThemeVocab("மா", "மாம்பழம்", "மாம்பழங்கள்", "மஞ்சள்", "பச்சை"),
+        LocalizedThemeVocab("మా", "మామిడి", "మామిడిపండ్లు", "పసుపు", "ఆకుపచ్చ"),
+        LocalizedThemeVocab("M", "mango", "mangoes", "yellow", "green"),
+        LocalizedThemeVocab("A", "amba", "ambe", "pivla", "hirva"),
+        LocalizedThemeVocab("M", "mango", "mangoes", "peela", "hara"),
+        LocalizedThemeVocab("M", "mango", "mangoes", "manjal", "pachai"),
+        LocalizedThemeVocab("M", "mango", "mangoes", "pasupu", "paccha"),
+    ),
+    "monsoon_puddles": (
+        LocalizedThemeVocab("पा", "पाऊस", "थेंब", "कोरडा", "ओला"),
+        LocalizedThemeVocab("बा", "बारिश", "बूंदें", "सूखा", "गीला"),
+        LocalizedThemeVocab("ம", "மழை", "துளிகள்", "உலர்ந்த", "ஈரமான"),
+        LocalizedThemeVocab("వా", "వాన", "చినుకులు", "పొడి", "తడి"),
+        LocalizedThemeVocab("R", "rain", "raindrops", "dry", "wet"),
+        LocalizedThemeVocab("P", "paus", "themb", "korda", "ola"),
+        LocalizedThemeVocab("R", "rain", "raindrops", "sookha", "geela"),
+        LocalizedThemeVocab("M", "mazhai", "raindrops", "ularndha", "eeram"),
+        LocalizedThemeVocab("V", "vaana", "chinukulu", "podi", "tadi"),
+    ),
+    "trains_autos": (
+        LocalizedThemeVocab("गा", "गाडी", "चाके", "तीनचाकी", "मोठी"),
+        LocalizedThemeVocab("गा", "गाड़ी", "पहिए", "तिपहिया", "बड़ी"),
+        LocalizedThemeVocab("வ", "வண்டி", "சக்கரங்கள்", "மூன்றுசக்கர", "பெரிய"),
+        LocalizedThemeVocab("బ", "బండి", "చక్రాలు", "మూడుచక్రాల", "పెద్ద"),
+        LocalizedThemeVocab("T", "train", "wheels", "small", "big"),
+        LocalizedThemeVocab("G", "gaadi", "chake", "teenchaki", "mothi"),
+        LocalizedThemeVocab("T", "train", "wheels", "chhoti", "badi"),
+        LocalizedThemeVocab("T", "train", "wheels", "chinna", "periya"),
+        LocalizedThemeVocab("T", "train", "wheels", "chinna", "pedda"),
+    ),
+    "kitchen_spices": (
+        LocalizedThemeVocab("च", "चमचा", "चमचे", "मोठे", "छोटे"),
+        LocalizedThemeVocab("च", "चम्मच", "चम्मच", "बड़ा", "छोटा"),
+        LocalizedThemeVocab("க", "கரண்டி", "கரண்டிகள்", "பெரிய", "சிறிய"),
+        LocalizedThemeVocab("గ", "గరిటె", "చెంచాలు", "పెద్ద", "చిన్న"),
+        LocalizedThemeVocab("K", "kettle", "spoons", "big", "small"),
+        LocalizedThemeVocab("C", "chamcha", "chamche", "mothe", "chhote"),
+        LocalizedThemeVocab("S", "spoon", "spoons", "bada", "chhota"),
+        LocalizedThemeVocab("K", "karandi", "spoons", "periya", "chinna"),
+        LocalizedThemeVocab("C", "chencha", "spoons", "pedda", "chinna"),
+    ),
+    "rangoli_shapes": (
+        LocalizedThemeVocab("क", "कमळ", "पाकळ्या", "गोल", "चौकोनी"),
+        LocalizedThemeVocab("क", "कमल", "पंखुड़ियाँ", "गोल", "चौकोर"),
+        LocalizedThemeVocab("தா", "தாமரை", "இதழ்கள்", "வட்டம்", "சதுரம்"),
+        LocalizedThemeVocab("తా", "తామర", "రేకులు", "గుండ్రని", "చతురస్రం"),
+        LocalizedThemeVocab("D", "dot", "petals", "round", "square"),
+        LocalizedThemeVocab("K", "kamal", "paklya", "gol", "chaukoni"),
+        LocalizedThemeVocab("D", "dot", "petals", "gol", "chaukor"),
+        LocalizedThemeVocab("K", "kolam", "petals", "vattam", "sadhuram"),
+        LocalizedThemeVocab("M", "muggu", "petals", "gundrani", "chaturasram"),
+    ),
+    "jungle_farm_animals": (
+        LocalizedThemeVocab("पो", "पोपट", "पक्षी", "गोठा", "जंगल"),
+        LocalizedThemeVocab("तो", "तोता", "पक्षी", "खेत", "जंगल"),
+        LocalizedThemeVocab("கி", "கிளி", "பறவைகள்", "பண்ணை", "காடு"),
+        LocalizedThemeVocab("చి", "చిలుక", "పక్షులు", "పొలం", "అడవి"),
+        LocalizedThemeVocab("P", "parrot", "paws", "farm", "jungle"),
+        LocalizedThemeVocab("P", "popat", "pakshi", "gotha", "jungle"),
+        LocalizedThemeVocab("P", "parrot", "animals", "farm", "jungle"),
+        LocalizedThemeVocab("K", "kili", "animals", "pannai", "kaadu"),
+        LocalizedThemeVocab("C", "chiluka", "animals", "polam", "adavi"),
+    ),
+    "festivals_of_light": (
+        LocalizedThemeVocab("दि", "दिवा", "दिवे", "उजळ", "तोरण"),
+        LocalizedThemeVocab("दी", "दीया", "दीये", "रोशन", "तोरण"),
+        LocalizedThemeVocab("வி", "விளக்கு", "விளக்குகள்", "ஒளி", "மாலை"),
+        LocalizedThemeVocab("దీ", "దీపం", "దీపాలు", "వెలుగు", "తోరణం"),
+        LocalizedThemeVocab("L", "lantern", "lamps", "bright", "hanging"),
+        LocalizedThemeVocab("D", "diva", "dive", "ujal", "toran"),
+        LocalizedThemeVocab("D", "diya", "diyas", "roshan", "toran"),
+        LocalizedThemeVocab("V", "vilakku", "lamps", "oli", "maalai"),
+        LocalizedThemeVocab("D", "deepam", "deepalu", "velugu", "toranam"),
+    ),
+    "night_sky_moon": (
+        LocalizedThemeVocab("चा", "चांदणी", "चांदण्या", "दिवस", "रात्र"),
+        LocalizedThemeVocab("ता", "तारा", "तारे", "दिन", "रात"),
+        LocalizedThemeVocab("நி", "நிலா", "விண்மீன்கள்", "பகல்", "இரவு"),
+        LocalizedThemeVocab("చు", "చుక్క", "చుక్కలు", "పగలు", "రాత్రి"),
+        LocalizedThemeVocab("S", "star", "stars", "day", "night"),
+        LocalizedThemeVocab("C", "chandani", "chandanya", "divas", "ratra"),
+        LocalizedThemeVocab("S", "star", "stars", "din", "raat"),
+        LocalizedThemeVocab("N", "nila", "stars", "pagal", "iravu"),
+        LocalizedThemeVocab("C", "chukka", "stars", "pagalu", "raatri"),
+    ),
+    "rivers_boats": (
+        LocalizedThemeVocab("हो", "होडी", "गोटे", "तरंगते", "बुडते"),
+        LocalizedThemeVocab("ना", "नाव", "कंकड़", "तैरता", "डूबता"),
+        LocalizedThemeVocab("ப", "படகு", "கற்கள்", "மிதக்கும்", "மூழ்கும்"),
+        LocalizedThemeVocab("పడ", "పడవ", "రాళ్లు", "తేలేవి", "మునిగేవి"),
+        LocalizedThemeVocab("B", "boat", "pebbles", "floats", "sinks"),
+        LocalizedThemeVocab("H", "hodi", "gote", "tarangte", "budte"),
+        LocalizedThemeVocab("B", "boat", "pebbles", "tairta", "doobta"),
+        LocalizedThemeVocab("P", "padagu", "pebbles", "midhakkum", "moozhgum"),
+        LocalizedThemeVocab("P", "padava", "pebbles", "televi", "munigevi"),
+    ),
+    "musical_instruments": (
+        LocalizedThemeVocab("त", "तबला", "ताल", "थाप", "फुंकर"),
+        LocalizedThemeVocab("त", "तबला", "ताल", "थाप", "फूँक"),
+        LocalizedThemeVocab("மே", "மேளம்", "தாளங்கள்", "தட்டு", "ஊது"),
+        LocalizedThemeVocab("డ", "డప్పు", "తాళాలు", "తట్టు", "ఊదు"),
+        LocalizedThemeVocab("G", "guitar", "beats", "tap", "blow"),
+        LocalizedThemeVocab("T", "tabla", "taal", "thaap", "phunkar"),
+        LocalizedThemeVocab("T", "tabla", "beats", "thaap", "phoonk"),
+        LocalizedThemeVocab("M", "melam", "beats", "thattu", "oodhu"),
+        LocalizedThemeVocab("D", "dappu", "beats", "thattu", "oodu"),
+    ),
+    "community_helpers": (
+        LocalizedThemeVocab("प", "पत्र", "पत्रे", "शाळा", "रस्ता"),
+        LocalizedThemeVocab("प", "पत्र", "पत्र", "पाठशाला", "सड़क"),
+        LocalizedThemeVocab("க", "கடிதம்", "கடிதங்கள்", "பள்ளி", "சாலை"),
+        LocalizedThemeVocab("ఉ", "ఉత్తరం", "ఉత్తరాలు", "బడి", "వీధి"),
+        LocalizedThemeVocab("H", "helper", "letters", "school", "street"),
+        LocalizedThemeVocab("P", "patra", "patre", "shala", "rasta"),
+        LocalizedThemeVocab("H", "helper", "letters", "school", "sadak"),
+        LocalizedThemeVocab("K", "kadidham", "letters", "palli", "saalai"),
+        LocalizedThemeVocab("U", "uttaram", "letters", "badi", "veedhi"),
+    ),
+    "garden_seeds": (
+        LocalizedThemeVocab("रो", "रोप", "बिया", "पाने", "माती"),
+        LocalizedThemeVocab("पौ", "पौधा", "बीज", "पत्ते", "मिट्टी"),
+        LocalizedThemeVocab("செ", "செடி", "விதைகள்", "இலைகள்", "மண்"),
+        LocalizedThemeVocab("మొ", "మొక్క", "విత్తనాలు", "ఆకులు", "మట్టి"),
+        LocalizedThemeVocab("N", "nature", "seeds", "leaves", "soil"),
+        LocalizedThemeVocab("R", "rop", "biya", "paane", "maati"),
+        LocalizedThemeVocab("S", "seed", "seeds", "patte", "mitti"),
+        LocalizedThemeVocab("C", "chedi", "seeds", "ilaigal", "mann"),
+        LocalizedThemeVocab("M", "mokka", "seeds", "aakulu", "matti"),
+    ),
+    "healthy_habits": (
+        LocalizedThemeVocab("पा", "पाणी", "घोट", "सकाळ", "झोप"),
+        LocalizedThemeVocab("पा", "पानी", "घूँट", "सुबह", "नींद"),
+        LocalizedThemeVocab("நீ", "நீர்", "மிடறுகள்", "காலை", "இரவு"),
+        LocalizedThemeVocab("నీ", "నీరు", "గుక్కలు", "ఉదయం", "నిద్ర"),
+        LocalizedThemeVocab("W", "water", "sips", "morning", "bedtime"),
+        LocalizedThemeVocab("P", "paani", "ghot", "sakal", "jhop"),
+        LocalizedThemeVocab("W", "water", "sips", "subah", "neend"),
+        LocalizedThemeVocab("N", "neer", "sips", "kaalai", "iravu"),
+        LocalizedThemeVocab("N", "neeru", "sips", "udayam", "nidra"),
+    ),
+    "colors_of_india": (
+        LocalizedThemeVocab("रं", "रंग", "बांगड्या", "उबदार", "शांत"),
+        LocalizedThemeVocab("रं", "रंग", "चूड़ियाँ", "चमकीला", "शांत"),
+        LocalizedThemeVocab("நி", "நிறம்", "வளையல்கள்", "மஞ்சள்", "நீலம்"),
+        LocalizedThemeVocab("రం", "రంగు", "గాజులు", "పసుపు", "నీలం"),
+        LocalizedThemeVocab("C", "color", "bangles", "warm", "cool"),
+        LocalizedThemeVocab("R", "rang", "bangdya", "ubdar", "shant"),
+        LocalizedThemeVocab("C", "color", "bangles", "bright", "cool"),
+        LocalizedThemeVocab("N", "niram", "bangles", "manjal", "neelam"),
+        LocalizedThemeVocab("R", "rangu", "bangles", "pasupu", "neelam"),
+    ),
+    "counting_coins_beads": (
+        LocalizedThemeVocab("म", "मणी", "मणी", "लाल", "निळा"),
+        LocalizedThemeVocab("मो", "मोती", "मोती", "लाल", "नीला"),
+        LocalizedThemeVocab("ம", "மணி", "மணிகள்", "சிவப்பு", "நீலம்"),
+        LocalizedThemeVocab("పూ", "పూస", "పూసలు", "ఎరుపు", "నీలం"),
+        LocalizedThemeVocab("J", "jar", "beads", "red", "blue"),
+        LocalizedThemeVocab("M", "mani", "mani", "laal", "nila"),
+        LocalizedThemeVocab("B", "bead", "beads", "laal", "neela"),
+        LocalizedThemeVocab("M", "mani", "beads", "sivappu", "neelam"),
+        LocalizedThemeVocab("P", "poosa", "beads", "erupu", "neelam"),
+    ),
+    "weather_seasons": (
+        LocalizedThemeVocab("वा", "वारा", "ढग", "उन्हाळा", "हिवाळा"),
+        LocalizedThemeVocab("ह", "हवा", "बादल", "गर्मी", "सर्दी"),
+        LocalizedThemeVocab("கா", "காற்று", "மேகங்கள்", "வெயில்", "குளிர்"),
+        LocalizedThemeVocab("గా", "గాలి", "మేఘాలు", "ఎండ", "చలి"),
+        LocalizedThemeVocab("V", "valley", "clouds", "sunny", "chilly"),
+        LocalizedThemeVocab("V", "vaara", "dhag", "unhala", "hiwala"),
+        LocalizedThemeVocab("C", "cloud", "clouds", "garmi", "sardi"),
+        LocalizedThemeVocab("K", "kaatru", "clouds", "veyil", "kulir"),
+        LocalizedThemeVocab("G", "gaali", "clouds", "enda", "chali"),
+    ),
+    "birds_trees": (
+        LocalizedThemeVocab("पी", "पीस", "पिसे", "उडणारे", "उभे"),
+        LocalizedThemeVocab("पं", "पंख", "पंख", "उड़ते", "खड़े"),
+        LocalizedThemeVocab("இ", "இறகு", "இறகுகள்", "பறக்கும்", "நிற்கும்"),
+        LocalizedThemeVocab("ఈ", "ఈక", "ఈకలు", "ఎగిరేవి", "నిలిచేవి"),
+        LocalizedThemeVocab("F", "feather", "feathers", "flies", "stands"),
+        LocalizedThemeVocab("P", "pees", "pise", "udnare", "ubhe"),
+        LocalizedThemeVocab("F", "feather", "feathers", "udte", "khade"),
+        LocalizedThemeVocab("I", "iragu", "feathers", "parakkum", "nirkum"),
+        LocalizedThemeVocab("E", "eeka", "feathers", "egirevi", "nilichevi"),
+    ),
+    "toy_workshop": (
+        LocalizedThemeVocab("भो", "भोवरा", "ठोकळे", "गडगडते", "रचते"),
+        LocalizedThemeVocab("ल", "लट्टू", "गुटके", "लुढ़कता", "जमता"),
+        LocalizedThemeVocab("ப", "பம்பரம்", "கட்டைகள்", "உருளும்", "அடுக்கும்"),
+        LocalizedThemeVocab("బొ", "బొంగరం", "దిమ్మెలు", "దొర్లేవి", "పేర్చేవి"),
+        LocalizedThemeVocab("A", "arch", "blocks", "rolls", "stacks"),
+        LocalizedThemeVocab("B", "bhovra", "thokle", "gadgadte", "rachte"),
+        LocalizedThemeVocab("B", "block", "blocks", "roll", "stack"),
+        LocalizedThemeVocab("P", "pambaram", "blocks", "urulum", "adukkum"),
+        LocalizedThemeVocab("B", "bongaram", "blocks", "dorlevi", "perchevi"),
+    ),
+    "family_sharing": (
+        LocalizedThemeVocab("वा", "वाटी", "फुले", "दोघे", "एकत्र"),
+        LocalizedThemeVocab("फू", "फूल", "फूल", "दोनों", "साथ"),
+        LocalizedThemeVocab("ம", "மலர்", "மலர்கள்", "இருவர்", "ஒன்றாக"),
+        LocalizedThemeVocab("పు", "పువ్వు", "పువ్వులు", "ఇద్దరు", "కలిసి"),
+        LocalizedThemeVocab("E", "echo", "flowers", "pairs", "group"),
+        LocalizedThemeVocab("V", "vaati", "phule", "doghe", "ekatra"),
+        LocalizedThemeVocab("F", "flower", "flowers", "dono", "saath"),
+        LocalizedThemeVocab("M", "malar", "flowers", "iruvar", "ondraaga"),
+        LocalizedThemeVocab("P", "puvvu", "flowers", "iddaru", "kalisi"),
+    ),
+    "shapes_around_home": (
+        LocalizedThemeVocab("द", "दार", "कोपरे", "वाटोळे", "चौकोनी"),
+        LocalizedThemeVocab("द", "दरवाज़ा", "कोने", "गोल", "चौकोर"),
+        LocalizedThemeVocab("க", "கதவு", "முனைகள்", "வட்டம்", "பெட்டி"),
+        LocalizedThemeVocab("త", "తలుపు", "మూలలు", "గుండ్రం", "పెట్టె"),
+        LocalizedThemeVocab("O", "orange", "corners", "round", "boxy"),
+        LocalizedThemeVocab("D", "daar", "kopre", "vatole", "chaukoni"),
+        LocalizedThemeVocab("O", "orange", "corners", "gol", "chaukor"),
+        LocalizedThemeVocab("K", "kadhavu", "corners", "vattam", "petti"),
+        LocalizedThemeVocab("T", "talupu", "corners", "gundram", "pette"),
+    ),
+    "water_float_sink": (
+        LocalizedThemeVocab("पा", "पान", "पेले", "वरती", "खाली"),
+        LocalizedThemeVocab("प", "पत्ता", "प्याले", "ऊपर", "नीचे"),
+        LocalizedThemeVocab("இ", "இலை", "கிண்ணங்கள்", "மேலே", "கீழே"),
+        LocalizedThemeVocab("ఆ", "ఆకు", "గిన్నెలు", "పైన", "కింద"),
+        LocalizedThemeVocab("I", "island", "cups", "top", "bottom"),
+        LocalizedThemeVocab("P", "paan", "pele", "varti", "khali"),
+        LocalizedThemeVocab("C", "cup", "cups", "oopar", "neeche"),
+        LocalizedThemeVocab("I", "ilai", "cups", "mele", "keezhe"),
+        LocalizedThemeVocab("A", "aaku", "cups", "paina", "kinda"),
+    ),
+    "shadows_light": (
+        LocalizedThemeVocab("सा", "सावली", "सावल्या", "उजेड", "सावली"),
+        LocalizedThemeVocab("छा", "छाया", "छायाएँ", "उजाला", "छाया"),
+        LocalizedThemeVocab("நி", "நிழல்", "நிழல்கள்", "வெளிச்சம்", "நிழல்"),
+        LocalizedThemeVocab("నీ", "నీడ", "నీడలు", "వెలుతురు", "నీడ"),
+        LocalizedThemeVocab("U", "umbrella", "shadows", "bright", "shaded"),
+        LocalizedThemeVocab("S", "savali", "savalya", "ujed", "savali"),
+        LocalizedThemeVocab("U", "umbrella", "shadows", "ujala", "chhaya"),
+        LocalizedThemeVocab("N", "nizhal", "shadows", "velicham", "nizhal"),
+        LocalizedThemeVocab("N", "needa", "shadows", "veluturu", "needa"),
+    ),
+    "market_basket": (
+        LocalizedThemeVocab("टो", "टोपली", "सफरचंदे", "फळे", "भाज्या"),
+        LocalizedThemeVocab("टो", "टोकरी", "सेब", "फल", "सब्ज़ी"),
+        LocalizedThemeVocab("கூ", "கூடை", "பழங்கள்", "பழம்", "காய்"),
+        LocalizedThemeVocab("బు", "బుట్ట", "పండ్లు", "పండు", "కూరగాయ"),
+        LocalizedThemeVocab("Y", "yam", "apples", "fruits", "veggies"),
+        LocalizedThemeVocab("T", "topli", "sapharchande", "phale", "bhajya"),
+        LocalizedThemeVocab("B", "basket", "apples", "phal", "sabzi"),
+        LocalizedThemeVocab("K", "koodai", "apples", "pazham", "kaai"),
+        LocalizedThemeVocab("B", "butta", "apples", "pandu", "kooragaya"),
+    ),
+    "morning_bedtime_routines": (
+        LocalizedThemeVocab("सू", "सूर्य", "श्वास", "सकाळ", "निद्रा"),
+        LocalizedThemeVocab("सू", "सूरज", "साँसें", "सुबह", "नींद"),
+        LocalizedThemeVocab("சூ", "சூரியன்", "மூச்சுகள்", "விழிப்பு", "உறக்கம்"),
+        LocalizedThemeVocab("సూ", "సూర్యుడు", "శ్వాసలు", "మేల్కొలుపు", "నిద్ర"),
+        LocalizedThemeVocab("Z", "zephyr", "breaths", "morning", "sleep"),
+        LocalizedThemeVocab("S", "surya", "shwas", "sakal", "nidra"),
+        LocalizedThemeVocab("S", "sun", "breaths", "subah", "neend"),
+        LocalizedThemeVocab("S", "sooriyan", "breaths", "vizhippu", "urakkam"),
+        LocalizedThemeVocab("S", "sooryudu", "breaths", "melkolupu", "nidra"),
+    ),
+    "storytelling_puppets": (
+        LocalizedThemeVocab("बा", "बाहुली", "बाहुल्या", "मोठा", "हळू"),
+        LocalizedThemeVocab("गु", "गुड़िया", "कठपुतलियाँ", "तेज़", "धीमा"),
+        LocalizedThemeVocab("பொ", "பொம்மை", "பொம்மைகள்", "சத்தம்", "மெது"),
+        LocalizedThemeVocab("బొ", "బొమ్మ", "బొమ్మలు", "పెద్దగా", "మెల్లగా"),
+        LocalizedThemeVocab("Q", "queen", "puppets", "loud", "quiet"),
+        LocalizedThemeVocab("B", "bahuli", "bahulya", "motha", "halu"),
+        LocalizedThemeVocab("P", "puppet", "puppets", "tez", "dheema"),
+        LocalizedThemeVocab("B", "bommai", "puppets", "satham", "medhu"),
+        LocalizedThemeVocab("B", "bomma", "puppets", "peddaga", "mellaga"),
+    ),
+    "earth_nature_care": (
+        LocalizedThemeVocab("झा", "झाड", "पाने", "जतन", "खत"),
+        LocalizedThemeVocab("पे", "पेड़", "पत्ते", "बचत", "खाद"),
+        LocalizedThemeVocab("ம", "மரம்", "இலைகள்", "சேமிப்பு", "உரம்"),
+        LocalizedThemeVocab("చె", "చెట్టు", "ఆకులు", "పొదుపు", "ఎరువు"),
+        LocalizedThemeVocab("X", "xylophone", "leaves", "reuse", "compost"),
+        LocalizedThemeVocab("Z", "zhaad", "paane", "jatan", "khat"),
+        LocalizedThemeVocab("T", "tree", "leaves", "bachat", "khaad"),
+        LocalizedThemeVocab("M", "maram", "leaves", "semippu", "uram"),
+        LocalizedThemeVocab("C", "chettu", "leaves", "podupu", "eruvu"),
+    ),
+}
+
+_LANG_VOCAB_ORDER: tuple[LanguageTag, ...] = (
+    LanguageTag.MR_IN,
+    LanguageTag.HI_IN,
+    LanguageTag.TA_IN,
+    LanguageTag.TE_IN,
+    LanguageTag.EN_IN,
+    LanguageTag.MINGLISH,
+    LanguageTag.HINGLISH,
+    LanguageTag.TANGLISH,
+    LanguageTag.TINGLISH,
+)
+
+THEME_LOCALIZED_VOCAB: dict[str, dict[LanguageTag, LocalizedThemeVocab]] = {
+    theme_id: dict(zip(_LANG_VOCAB_ORDER, entries, strict=True))
+    for theme_id, entries in _RAW_THEME_VOCAB.items()
+}
+
+assert set(THEME_LOCALIZED_VOCAB.keys()) == {t.theme_id for t in THEMES}
+
+_DEVANAGARI_DIGITS = str.maketrans("0123456789", "०१२३४५६७८९")
+
 _GREETINGS: dict[LanguageTag, str] = {
     LanguageTag.EN_IN: "Hello {name}!",
     LanguageTag.HI_IN: "नमस्ते {name}!",
@@ -461,107 +784,115 @@ _GREETINGS: dict[LanguageTag, str] = {
 }
 
 _ENCOURAGEMENTS: dict[LanguageTag, str] = {
-    LanguageTag.EN_IN: "Lovely try! Let's enjoy this together.",
-    LanguageTag.HI_IN: "शाबाश! चलो साथ मिलकर खेलते हैं।",
-    LanguageTag.MR_IN: "शाब्बास! चला एकत्र खेळूया.",
-    LanguageTag.TA_IN: "அருமை! வாருங்கள் சேர்ந்து விளையாடலாம்.",
-    LanguageTag.TE_IN: "బాగుంది! మనం కలిసి ఆడుకుందాం.",
-    LanguageTag.HINGLISH: "Shabaash! Chalo saath milkar seekhte hain.",
-    LanguageTag.TINGLISH: "Chaala bagundi! Kalisi nerchukundam.",
-    LanguageTag.TANGLISH: "Semma! Vaanga serndhu vilaiyaadalam.",
-    LanguageTag.MINGLISH: "Chhan! Chala ekatra shikuya.",
+    LanguageTag.EN_IN: "Wonderful! Let's play gently.",
+    LanguageTag.HI_IN: "शाबाश! प्यार से खेलो।",
+    LanguageTag.MR_IN: "शाब्बास! आनंदाने खेळूया.",
+    LanguageTag.TA_IN: "அருமை! மகிழ்ச்சியாக விளையாடுவோம்.",
+    LanguageTag.TE_IN: "శభాష్! ఆనందంగా ఆడుకుందాం.",
+    LanguageTag.HINGLISH: "Shabash! Pyaar se khelo.",
+    LanguageTag.TINGLISH: "Super! Anandanga aadukundam.",
+    LanguageTag.TANGLISH: "Semma! Anbaaga vilaiyaadalam.",
+    LanguageTag.MINGLISH: "Chhan! Anandane kheluya.",
 }
 
+# Concise 3-to-4 word action templates -> combined with 2-word greeting yields 5-to-6 words!
 _MODULE_ACTIONS: dict[ModuleId, dict[LanguageTag, str]] = {
     ModuleId.PHONICS_ECHO: {
-        LanguageTag.EN_IN: "Say the soft sound '{letter}' like in {word}.",
-        LanguageTag.HI_IN: "'{letter}' की आवाज़ बोलो, जैसे {word}।",
-        LanguageTag.MR_IN: "'{letter}' चा आवाज म्हणा, जसे {word}.",
-        LanguageTag.TA_IN: "'{letter}' ஒலியை சொல்லுங்கள், {word} போல.",
-        LanguageTag.TE_IN: "'{letter}' శబ్దం చెప్పండి, {word} లాగా.",
-        LanguageTag.HINGLISH: "'{letter}' ki sound bolo, jaise {word}!",
-        LanguageTag.TINGLISH: "'{letter}' sound cheppu, {word} laaga!",
-        LanguageTag.TANGLISH: "'{letter}' sound sollu, {word} pola!",
-        LanguageTag.MINGLISH: "'{letter}' cha awaj mhna, jase {word}!",
+        LanguageTag.EN_IN: "Say '{letter}' for {word}.",
+        LanguageTag.HI_IN: "'{letter}' बोलो, जैसे {word}।",
+        LanguageTag.MR_IN: "'{letter}' म्हणा, जसे {word}.",
+        LanguageTag.TA_IN: "'{letter}' சொல்லுங்கள், {word}!",
+        LanguageTag.TE_IN: "'{letter}' చెప్పండి, {word}!",
+        LanguageTag.HINGLISH: "'{letter}' sound bolo, {word}!",
+        LanguageTag.TINGLISH: "'{letter}' sound cheppu, {word}!",
+        LanguageTag.TANGLISH: "'{letter}' sound sollu, {word}!",
+        LanguageTag.MINGLISH: "'{letter}' awaj mhna, {word}!",
     },
     ModuleId.NUMBER_GRAB: {
-        LanguageTag.EN_IN: "Let's count {count} {motif} gently together.",
-        LanguageTag.HI_IN: "चलो {count} {motif} धीरे-धीरे गिनते हैं।",
-        LanguageTag.MR_IN: "चला {count} {motif} हळू मोजूया.",
-        LanguageTag.TA_IN: "{count} {motif} மெதுவாக எண்ணலாம்.",
+        LanguageTag.EN_IN: "Tap {count} {motif} gently.",
+        LanguageTag.HI_IN: "{count} {motif} धीरे गिनो।",
+        LanguageTag.MR_IN: "{count} {motif} हळू मोजूया.",
+        LanguageTag.TA_IN: "{count} {motif} மெதுவாக எண்ணுவோம்.",
         LanguageTag.TE_IN: "{count} {motif} మెల్లగా లెక్కిద్దాం.",
-        LanguageTag.HINGLISH: "Chalo {count} {motif} count karte hain!",
-        LanguageTag.TINGLISH: "Manam {count} {motif} count cheddam!",
-        LanguageTag.TANGLISH: "Vaanga {count} {motif} count pannalam!",
-        LanguageTag.MINGLISH: "Chala {count} {motif} mojuuya!",
+        LanguageTag.HINGLISH: "Chalo {count} {motif} gino!",
+        LanguageTag.TINGLISH: "Manam {count} {motif} lekkiddam!",
+        LanguageTag.TANGLISH: "Vaanga {count} {motif} ennuvom!",
+        LanguageTag.MINGLISH: "Chala {count} {motif} mojuya!",
     },
     ModuleId.SORT_CLASSIFY: {
-        LanguageTag.EN_IN: "Sort the {theme} pieces into {b0} and {b1}.",
-        LanguageTag.HI_IN: "{theme} की चीज़ों को {b0} और {b1} में रखो।",
-        LanguageTag.MR_IN: "{theme} वस्तू {b0} आणि {b1} मध्ये वेगळ्या करा.",
-        LanguageTag.TA_IN: "{theme} பொருட்களை {b0} மற்றும் {b1} பிரிவில் வையுங்கள்.",
-        LanguageTag.TE_IN: "{theme} వస్తువులను {b0} మరియు {b1} లో వేరు చేయండి.",
-        LanguageTag.HINGLISH: "{theme} items ko {b0} aur {b1} mein sort karo!",
-        LanguageTag.TINGLISH: "{theme} items ni {b0} mariyu {b1} lo sort cheyyi!",
-        LanguageTag.TANGLISH: "{theme} items-ai {b0} matrum {b1}-il sort pannu!",
-        LanguageTag.MINGLISH: "{theme} items {b0} ani {b1} madhye sort kara!",
+        LanguageTag.EN_IN: "Sort {b0} and {b1}.",
+        LanguageTag.HI_IN: "{b0} और {b1} चुनो।",
+        LanguageTag.MR_IN: "{b0} आणि {b1} निवडा.",
+        LanguageTag.TA_IN: "{b0}, {b1} பிரித்து வையுங்கள்.",
+        LanguageTag.TE_IN: "{b0}, {b1} వేరు చేయండి.",
+        LanguageTag.HINGLISH: "{b0} aur {b1} chuno!",
+        LanguageTag.TINGLISH: "{b0} mariyu {b1} verucheyyi!",
+        LanguageTag.TANGLISH: "{b0} matrum {b1} pirippom!",
+        LanguageTag.MINGLISH: "{b0} ani {b1} nivda!",
     },
     ModuleId.CAUSE_EFFECT: {
-        LanguageTag.EN_IN: "Try this: {cause}. Watch what happens!",
-        LanguageTag.HI_IN: "यह करके देखो: {cause}। देखो क्या होता है!",
-        LanguageTag.MR_IN: "हे करून पहा: {cause}. काय होते ते पहा!",
-        LanguageTag.TA_IN: "இதை முயலுங்கள்: {cause}. என்ன நடக்கிறது பாருங்கள்!",
-        LanguageTag.TE_IN: "ఇది చేసి చూడండి: {cause}. ఏమి జరుగుతుందో చూడండి!",
-        LanguageTag.HINGLISH: "Try karo: {cause}! Dekho kya hota hai.",
-        LanguageTag.TINGLISH: "Try cheyyi: {cause}! Emi jarugutundo choodu.",
-        LanguageTag.TANGLISH: "Try pannu: {cause}! Enna nadakkudhu paaru.",
-        LanguageTag.MINGLISH: "Try kara: {cause}! Kay hote te bagha.",
+        LanguageTag.EN_IN: "Touch {word} and watch.",
+        LanguageTag.HI_IN: "{word} छूकर जादू देखो।",
+        LanguageTag.MR_IN: "{word} स्पर्श करून पहा.",
+        LanguageTag.TA_IN: "{word} தொட்டுப் பாருங்கள்.",
+        LanguageTag.TE_IN: "{word} తాకి చూడండి.",
+        LanguageTag.HINGLISH: "{word} tap karke dekho!",
+        LanguageTag.TINGLISH: "{word} tap chesi choodu!",
+        LanguageTag.TANGLISH: "{word} tap panni paaru!",
+        LanguageTag.MINGLISH: "{word} tap karun bagha!",
     },
     ModuleId.STORY_SEQUENCE: {
-        LanguageTag.EN_IN: "Put our {theme} story in order: first, next, last.",
-        LanguageTag.HI_IN: "{theme} की कहानी को सही क्रम में लगाओ।",
-        LanguageTag.MR_IN: "{theme} ची गोष्ट योग्य क्रमाने लावा.",
-        LanguageTag.TA_IN: "{theme} கதையை சரியான வரிசையில் அடுக்குங்கள்.",
-        LanguageTag.TE_IN: "{theme} కథను సరైన క్రమంలో పెట్టండి.",
-        LanguageTag.HINGLISH: "{theme} story ko order mein lagao: pehle, phir, aakhir.",
-        LanguageTag.TINGLISH: "{theme} story ni order lo pettu: mundu, tarvata, chivara.",
-        LanguageTag.TANGLISH: "{theme} story-ai order-il vai: mudhal, aduthu, kadaisi.",
-        LanguageTag.MINGLISH: "{theme} story kramane lava: aadhi, nantar, shevati.",
+        LanguageTag.EN_IN: "Order the {word} cards.",
+        LanguageTag.HI_IN: "{motif} क्रम से लगाओ।",
+        LanguageTag.MR_IN: "{motif} योग्य क्रमाने लावा.",
+        LanguageTag.TA_IN: "{motif} வரிசையில் அடுக்குங்கள்.",
+        LanguageTag.TE_IN: "{motif} వరుసలో పెట్టండి.",
+        LanguageTag.HINGLISH: "{motif} kram mein lagao!",
+        LanguageTag.TINGLISH: "{motif} varusalo pettu!",
+        LanguageTag.TANGLISH: "{motif} varisaiyil adukku!",
+        LanguageTag.MINGLISH: "{motif} kramane lava!",
     },
     ModuleId.PATTERN_MAT: {
-        LanguageTag.EN_IN: "Spot what comes next on our {theme} pattern mat.",
-        LanguageTag.HI_IN: "{theme} पैटर्न चटाई पर अगला क्या आएगा?",
-        LanguageTag.MR_IN: "{theme} पॅटर्नवर पुढे काय येईल?",
-        LanguageTag.TA_IN: "{theme} வடிவத்தில் அடுத்து என்ன வரும்?",
-        LanguageTag.TE_IN: "{theme} ప్యాటర్న్‌లో తరువాత ఏమి వస్తుంది?",
-        LanguageTag.HINGLISH: "{theme} pattern mat par next kya aayega?",
-        LanguageTag.TINGLISH: "{theme} pattern mat meeda next emi vastundi?",
-        LanguageTag.TANGLISH: "{theme} pattern mat-il next enna varum?",
-        LanguageTag.MINGLISH: "{theme} pattern mat var pudhe kay yeil?",
+        LanguageTag.EN_IN: "Pick the next {word}.",
+        LanguageTag.HI_IN: "अगला {word} ध्यानसे चुनो।",
+        LanguageTag.MR_IN: "पुढचा {word} अचूक निवडा.",
+        LanguageTag.TA_IN: "அடுத்த {word} தேர்ந்தெடுங்கள்.",
+        LanguageTag.TE_IN: "తర్వాతి {word} ఎంచుకోండి.",
+        LanguageTag.HINGLISH: "Next {word} pick karo!",
+        LanguageTag.TINGLISH: "Tarvata {word} pick cheyyi!",
+        LanguageTag.TANGLISH: "Adutha {word} pick pannu!",
+        LanguageTag.MINGLISH: "Pudhcha {word} nivda!",
     },
     ModuleId.HABITS_EMOTION: {
-        LanguageTag.EN_IN: "Kind habit time: {habit}.",
-        LanguageTag.HI_IN: "अच्छी आदत: {habit}।",
-        LanguageTag.MR_IN: "चांगली सवय: {habit}.",
-        LanguageTag.TA_IN: "நல்ல பழக்கம்: {habit}.",
-        LanguageTag.TE_IN: "మంచి అలవాటు: {habit}.",
-        LanguageTag.HINGLISH: "Good habit time: {habit}!",
-        LanguageTag.TINGLISH: "Manchi habit time: {habit}!",
-        LanguageTag.TANGLISH: "Nalla habit time: {habit}!",
-        LanguageTag.MINGLISH: "Chhan habit time: {habit}!",
+        LanguageTag.EN_IN: "Care kindly for {motif}.",
+        LanguageTag.HI_IN: "प्यार से {motif} संभालो।",
+        LanguageTag.MR_IN: "आनंदाने {motif} छान जपूया.",
+        LanguageTag.TA_IN: "அன்புடன் {motif} போற்றுவோம்.",
+        LanguageTag.TE_IN: "ప్రేమతో {motif} కాపాడుకుందాం.",
+        LanguageTag.HINGLISH: "Pyaar se {motif} sambhalo!",
+        LanguageTag.TINGLISH: "Premato {motif} kapadukundam!",
+        LanguageTag.TANGLISH: "Anbaaga {motif} kaappom!",
+        LanguageTag.MINGLISH: "Anandane {motif} japuya!",
     },
     ModuleId.BOOK_SCAVENGER: {
-        LanguageTag.EN_IN: "Picture clue hunt: {clue}.",
-        LanguageTag.HI_IN: "चित्र खोजो: {clue}।",
-        LanguageTag.MR_IN: "चित्र शोधा: {clue}.",
-        LanguageTag.TA_IN: "படம் தேடுவோம்: {clue}.",
-        LanguageTag.TE_IN: "బొమ్మ వెతుకుదాం: {clue}.",
-        LanguageTag.HINGLISH: "Picture hunt: {clue}!",
-        LanguageTag.TINGLISH: "Picture hunt: {clue}!",
-        LanguageTag.TANGLISH: "Picture hunt: {clue}!",
-        LanguageTag.MINGLISH: "Picture hunt: {clue}!",
+        LanguageTag.EN_IN: "Spot {word} in pictures.",
+        LanguageTag.HI_IN: "चित्र में {word} खोजो।",
+        LanguageTag.MR_IN: "चित्रात सुंदर {word} शोधा.",
+        LanguageTag.TA_IN: "படத்தில் {word} தேடுங்கள்.",
+        LanguageTag.TE_IN: "బొమ్మలో {word} వెతకండి.",
+        LanguageTag.HINGLISH: "Picture mein {word} khojo!",
+        LanguageTag.TINGLISH: "Picture lo {word} vetukudam!",
+        LanguageTag.TANGLISH: "Picture-il {word} theduvom!",
+        LanguageTag.MINGLISH: "Chitraat {word} shodha!",
     },
 }
+
+
+def _format_count(count: int, lang: LanguageTag) -> str:
+    raw = str(count)
+    if lang in (LanguageTag.MR_IN, LanguageTag.HI_IN):
+        return raw.translate(_DEVANAGARI_DIGITS)
+    return raw
 
 
 def greeting_for(language: LanguageTag, child_token: str = "{{CHILD_NAME}}") -> str:
@@ -570,7 +901,7 @@ def greeting_for(language: LanguageTag, child_token: str = "{{CHILD_NAME}}") -> 
 
 
 def encouragement_for(language: LanguageTag) -> str:
-    """Return a gentle encouragement phrase for any supported LanguageTag."""
+    """Return a gentle language-pure encouragement phrase for any LanguageTag."""
     return _ENCOURAGEMENTS[language]
 
 
@@ -581,22 +912,22 @@ def build_localized_prompts(
     count: int = 3,
     child_token: str = "{{CHILD_NAME}}",
 ) -> dict[str, str]:
-    """Build localized Mama prompt templates for all 9 LanguageTag values."""
+    """Build concise (4-8 word), 100% language-pure Mama prompt templates for all 9 languages."""
     prompts: dict[str, str] = {}
-    fmt_kwargs = {
-        "letter": theme.phonics_letter,
-        "word": theme.phonics_word,
-        "count": count,
-        "motif": theme.counting_motif,
-        "theme": theme.title,
-        "b0": theme.sort_buckets[0].replace("_", " "),
-        "b1": theme.sort_buckets[1].replace("_", " "),
-        "cause": theme.cause_effect_pair[0],
-        "habit": theme.emotion_habit_cue,
-        "clue": theme.book_scavenger_cue,
-    }
+    theme_vocab_map = THEME_LOCALIZED_VOCAB.get(
+        theme.theme_id,
+        THEME_LOCALIZED_VOCAB["mandi_fruits"],
+    )
     for lang in LanguageTag:
-        action = _MODULE_ACTIONS[module][lang].format(**fmt_kwargs)
+        vocab = theme_vocab_map[lang]
+        action = _MODULE_ACTIONS[module][lang].format(
+            letter=vocab.letter,
+            word=vocab.word,
+            count=_format_count(count, lang),
+            motif=vocab.motif,
+            b0=vocab.b0,
+            b1=vocab.b1,
+        )
         text = f"{greeting_for(lang, child_token)} {action}"
         prompts[lang.value] = text[:500]
     return prompts

@@ -33,6 +33,7 @@ from src.evergreen.factory import hydrate_pack_for_child
 from src.evergreen.router import router as evergreen_router
 from src.live_voice.live4_service import LiveVoiceSessionManager
 from src.live_voice.router import LiveVoiceDependencies, create_live_voice_router
+from src.live_voice.tts_service import PublicTtsRequest, synthesize_mama_tts
 from src.observability import configure_logging, configure_tracing, extract_trace_context
 from src.pack_planner.router import router as pack_planner_router
 from src.parent_agent.a2a_server import mount_a2a_parent_gate_routes
@@ -117,6 +118,8 @@ _live_voice_manager = LiveVoiceSessionManager()
 
 
 def _is_no_store_api_path(path: str) -> bool:
+    if path == "/v1/public/tts":
+        return False
     return (
         path == "/v1"
         or path.startswith("/v1/")
@@ -350,6 +353,23 @@ def create_app(service_role: str | None = None) -> FastAPI:
                 "supported_languages": [lang.value for lang in LanguageTag],
                 "modules": [mod.value for mod in ModuleId],
             }
+
+        @application.post("/v1/public/tts")
+        async def post_public_tts(body: PublicTtsRequest) -> Response:
+            result = synthesize_mama_tts(
+                body.text,
+                body.language_tag,
+                config=get_config(),
+            )
+            return Response(
+                content=result.audio_bytes,
+                media_type=result.mime_type,
+                headers={
+                    "Cache-Control": "public, max-age=86400",
+                    "X-Mama-TTS-Provider": result.provider,
+                    "X-Mama-TTS-Cache": "HIT" if result.cache_hit else "MISS",
+                },
+            )
 
         application.include_router(parent_router)
         application.include_router(builder_router)

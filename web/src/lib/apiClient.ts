@@ -228,6 +228,26 @@ export const apiClient = {
     return requestJson<ClientConfig>('/v1/public/client-config');
   },
 
+  async synthesizeTts(text: string, languageTag: LanguageTag): Promise<Blob> {
+    const safeText = text.trim().slice(0, 220);
+    const response = await fetch('/v1/public/tts', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'audio/mpeg, audio/wav, audio/*',
+      },
+      body: JSON.stringify({
+        text: safeText,
+        language_tag: languageTag,
+      }),
+    });
+    if (!response.ok) {
+      throw new ApiClientError(`TTS failed with HTTP ${response.status}`, response.status);
+    }
+    return response.blob();
+  },
+
   async getAuthStatus(): Promise<AuthStatus> {
     try {
       const status = await requestJson<AuthStatus>('/v1/parent/auth/me');

@@ -52,6 +52,7 @@ gcloud services enable \
   artifactregistry.googleapis.com \
   secretmanager.googleapis.com \
   aiplatform.googleapis.com \
+  texttospeech.googleapis.com \
   firestore.googleapis.com \
   storage.googleapis.com \
   cloudkms.googleapis.com \
@@ -136,7 +137,7 @@ ensure_sa "${PARENT_AGENT_RUNTIME_SA}" "Mama Educator Parent Agent SA"
 ensure_sa "${GATEWAY_INVOKER_SA}" "Mama Educator API Gateway Invoker SA"
 
 for RUNTIME_SA in "${API_RUNTIME_SA}" "${WORKER_RUNTIME_SA}" "${PARENT_AGENT_RUNTIME_SA}"; do
-  for PROJ_ROLE in "roles/aiplatform.user" "roles/cloudtrace.agent"; do
+  for PROJ_ROLE in "roles/aiplatform.user" "roles/cloudtrace.agent" "roles/serviceusage.serviceUsageConsumer"; do
     gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
       --member="serviceAccount:${RUNTIME_SA}" \
       --role="${PROJ_ROLE}" \

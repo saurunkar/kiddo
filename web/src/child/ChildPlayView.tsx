@@ -7,7 +7,6 @@ import {
   Film,
   Moon,
   RotateCw,
-  Sparkles,
   Users,
 } from 'lucide-react';
 import type {
@@ -21,7 +20,9 @@ import type {
 import { apiClient } from '../lib/apiClient';
 import { offlineCatalog } from '../lib/offlineCatalog';
 import { soundSynth } from '../lib/soundSynth';
+import { voicePlayer } from '../lib/voicePlayer';
 import {
+  formatNumeralsForLang,
   getThemeForDay,
   LANGUAGE_META,
   MODULE_META_BY_ID,
@@ -98,21 +99,21 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
     () => (((child.curriculum_day_index || 1) - 1) % 180) + 1,
     [child.curriculum_day_index],
   );
+  const primaryLang: LanguageTag = child.preferred_languages?.[0] ?? 'en-IN';
+  const langMeta = LANGUAGE_META[primaryLang] ?? LANGUAGE_META['en-IN'];
+  const isAge4 = child.age_years === 4;
 
-  // Pack & Scene State
   const [pack, setPack] = useState<DailyPack | null>(null);
   const [loadingPack, setLoadingPack] = useState(true);
   const [currentSceneIdx, setCurrentSceneIdx] = useState(0);
   const [completedSceneIds, setCompletedSceneIds] = useState<string[]>([]);
   const [packFinishedCalmly, setPackFinishedCalmly] = useState(false);
 
-  // Mascot & Modal State
   const [mamaState, setMamaState] = useState<MamaMascotState>('idle');
   const [visemeLevel, setVisemeLevel] = useState(0);
-  const [gentleCue, setGentleCue] = useState<string | null>(null);
   const [videoModalOpen, setVideoModalOpen] = useState(false);
 
-  // Anti-Refresh Timer Controller State (1s local tick + 15s server heartbeat + keepalive flush)
+  // Anti-Refresh Timer Controller State
   const bootIdRef = useRef<string>(createVolatileBootId());
   const bootPerfOriginRef = useRef<number>(
     typeof performance !== 'undefined' ? performance.now() : 0,
@@ -124,12 +125,10 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
   const [paused, setPaused] = useState<boolean>(false);
   const [serverLockState, setServerLockState] = useState<LockState>('ACTIVE');
 
-  // Latest timer refs for event listeners (visibilitychange & pagehide)
   const pausedRef = useRef<boolean>(false);
   pausedRef.current = paused;
   const lockStateRef = useRef<LockState>('ACTIVE');
 
-  // Audio refs for SOFT_WRAP & LOCKED wav cues
   const softWrapTriggeredRef = useRef<boolean>(false);
   const lockedChimeTriggeredRef = useRef<boolean>(false);
   const lullabyAudioElRef = useRef<HTMLAudioElement | null>(null);
@@ -152,14 +151,13 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
     return Math.max(0, Math.round(now - bootPerfOriginRef.current));
   }, []);
 
-  // Load Hydrated DailyPack (online API with instant offlineCatalog fallback)
+  // Load Hydrated DailyPack
   useEffect(() => {
     let cancelled = false;
     setLoadingPack(true);
     setCurrentSceneIdx(0);
     setCompletedSceneIds([]);
     setPackFinishedCalmly(false);
-    setGentleCue(null);
 
     const loadPack = async () => {
       const online = typeof navigator !== 'undefined' ? navigator.onLine : false;
@@ -253,7 +251,6 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
         .catch(() => undefined);
     };
 
-    // Aligns with the 20s server lease while respecting 4/60s rate limit
     const heartbeatInterval = window.setInterval(() => {
       if (lockStateRef.current !== 'LOCKED') {
         sendHeartbeat(false);
@@ -294,6 +291,7 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
 
     if ((effectiveLockState === 'LOCKED' || packFinishedCalmly) && !lockedChimeTriggeredRef.current) {
       lockedChimeTriggeredRef.current = true;
+      voicePlayer.stop();
       soundSynth.stopLullaby();
       if (lullabyAudioElRef.current) {
         lullabyAudioElRef.current.pause();
@@ -302,19 +300,28 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
       setVideoModalOpen(false);
       playBundledAudioTrack('/catalog/evergreen_v1/audio/completion_stamp_chime.wav', false);
       soundSynth.playCompletionStamp();
+      void voicePlayer.speak({
+        text: `${langMeta.praiseWord}, ${child.display_name}! ${langMeta.seeYouTomorrow}`,
+        languageTag: primaryLang,
+      });
     }
-  }, [effectiveLockState, packFinishedCalmly]);
+  }, [
+    effectiveLockState,
+    packFinishedCalmly,
+    langMeta.praiseWord,
+    langMeta.seeYouTomorrow,
+    child.display_name,
+    primaryLang,
+  ]);
 
-  // Cleanup audio on unmount
+  // Cleanup audio & TTS on unmount
   useEffect(() => {
     return () => {
+      voicePlayer.stop();
       soundSynth.stopLullaby();
       if (lullabyAudioElRef.current) {
         lullabyAudioElRef.current.pause();
         lullabyAudioElRef.current = null;
-      }
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
       }
     };
   }, []);
@@ -328,67 +335,62 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
   }, [pack, child.enabled_modules]);
 
   const currentScene: PackScene | null = scenes[currentSceneIdx] ?? scenes[0] ?? null;
-  const primaryLang: LanguageTag = child.preferred_languages?.[0] ?? 'en-IN';
-  const langMeta = LANGUAGE_META[primaryLang] ?? LANGUAGE_META['en-IN'];
   const theme = getThemeForDay(normalizedDay);
 
+  const scenePromptText = useMemo(() => {
+    if (!currentScene) return '';
+    return currentScene.localized_prompts?.[primaryLang] ?? currentScene.mama_prompt;
+  }, [currentScene, primaryLang]);
+
   const speakCurrentScenePrompt = useCallback(
-    (sceneToSpeak: PackScene | null) => {
-      if (!sceneToSpeak) return;
-      if (effectiveLockState === 'SOFT_WRAP') {
-        setMamaState('soft_wrap_wave');
-      } else {
-        setMamaState('speaking');
-      }
-
-      if (soundSynth.isMuted || typeof window === 'undefined' || !('speechSynthesis' in window)) {
-        window.setTimeout(() => {
-          setMamaState((prev) => (prev === 'speaking' ? 'idle' : prev));
-        }, 1200);
-        return;
-      }
-
-      try {
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(sceneToSpeak.mama_prompt);
-        utter.rate = 0.85;
-        utter.pitch = 1.04;
-        utter.lang = langMeta.bcp47;
-        utter.onend = () => {
-          setVisemeLevel(0);
-          setMamaState(effectiveLockState === 'SOFT_WRAP' ? 'soft_wrap_wave' : 'idle');
-        };
-        utter.onerror = () => {
-          setVisemeLevel(0);
-          setMamaState(effectiveLockState === 'SOFT_WRAP' ? 'soft_wrap_wave' : 'idle');
-        };
-        window.speechSynthesis.speak(utter);
-      } catch {
-        setMamaState(effectiveLockState === 'SOFT_WRAP' ? 'soft_wrap_wave' : 'idle');
-      }
+    (promptToSpeak: string) => {
+      if (!promptToSpeak) return;
+      void voicePlayer.speak({
+        text: promptToSpeak,
+        languageTag: primaryLang,
+        onStateChange: (st) => {
+          if (lockStateRef.current === 'SOFT_WRAP') {
+            setMamaState('soft_wrap_wave');
+          } else {
+            setMamaState(st);
+          }
+        },
+        onVisemeLevel: (lvl) => setVisemeLevel(lvl),
+      });
     },
-    [effectiveLockState, langMeta.bcp47],
+    [primaryLang],
   );
 
-  // Reset scene cue when navigating scenes
+  // Auto-speak scene prompt via voicePlayer on scene entry & stop cleanly on scene change
   useEffect(() => {
-    setGentleCue(null);
     setVideoModalOpen(false);
+    if (!currentScene || effectiveLockState === 'LOCKED' || packFinishedCalmly) {
+      return;
+    }
     if (effectiveLockState === 'SOFT_WRAP') {
       setMamaState('soft_wrap_wave');
     } else {
       setMamaState('idle');
     }
-  }, [currentScene?.scene_id, effectiveLockState]);
+    speakCurrentScenePrompt(scenePromptText);
+
+    return () => {
+      voicePlayer.stop();
+    };
+  }, [
+    currentScene?.scene_id,
+    scenePromptText,
+    effectiveLockState,
+    packFinishedCalmly,
+    speakCurrentScenePrompt,
+  ]);
 
   const handleSceneCompleted = useCallback(() => {
     if (!currentScene) return;
-    setGentleCue(null);
     setCompletedSceneIds((prev) =>
       prev.includes(currentScene.scene_id) ? prev : [...prev, currentScene.scene_id],
     );
 
-    // During SOFT_WRAP, wrap warmly right after the current wrap_safe scene!
     if (effectiveLockState === 'SOFT_WRAP' && currentScene.wrap_safe !== false) {
       setMamaState('soft_wrap_wave');
       setPackFinishedCalmly(true);
@@ -408,8 +410,10 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
   const remainingSec = Math.max(0, capMinutes * 60 - consumedSec);
   const remainingMinDisplay = Math.max(1, Math.ceil(remainingSec / 60));
 
-  // LOCKED or Calm Completion Stamp Screen (no replay loop prompts)
+  // LOCKED or Calm Completion Stamp Screen (rest-first, zero replay prompts)
   if (effectiveLockState === 'LOCKED' || packFinishedCalmly) {
+    const completionHeading = `${langMeta.praiseWord}, ${child.display_name}! ${langMeta.seeYouTomorrow}`;
+
     return (
       <div
         data-testid="completion-stamp-screen"
@@ -420,75 +424,58 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
         }}
       >
         <header className="w-full max-w-4xl mx-auto flex items-center justify-between">
-          <div className="inline-flex items-center gap-2 rounded-full bg-white/90 border border-indigo-200 px-3.5 py-1.5 text-xs font-extrabold text-indigo-950">
-            <Moon className="w-4 h-4 text-indigo-600" />
-            <span>
-              {effectiveLockState === 'LOCKED'
-                ? 'Daily Playtime Complete'
-                : 'Warm Pack Wrap-Up'}
-            </span>
-          </div>
+          <span className="w-11 h-11 rounded-full bg-white/90 border-2 border-indigo-200 flex items-center justify-center">
+            <Moon className="w-5 h-5 text-indigo-600" />
+          </span>
 
-          <ParentHoldLockPill onUnlockRequest={onRequestParentGate} compact />
+          <ParentHoldLockPill
+            onUnlockRequest={onRequestParentGate}
+            languageTag={primaryLang}
+            iconOnly
+          />
         </header>
 
-        <main className="w-full max-w-lg mx-auto my-auto bg-white rounded-3xl border-4 border-amber-200 shadow-xl p-7 sm:p-9 text-center">
-          {/* Calm Golden Lotus / Star Stamp */}
+        <main className="w-full max-w-md mx-auto my-auto bg-white rounded-3xl border-4 border-amber-200 shadow-xl p-7 sm:p-9 text-center flex flex-col items-center">
           <motion.div
             initial={{ scale: 0.5, rotate: -10, opacity: 0 }}
             animate={{ scale: 1, rotate: 0, opacity: 1 }}
             transition={{ type: 'spring', stiffness: 260, damping: 18 }}
-            className="w-28 h-28 mx-auto rounded-full bg-gradient-to-b from-[#FFF8E1] to-[#FFE082] border-4 border-amber-400 shadow-md flex items-center justify-center mb-5"
+            className="w-28 h-28 rounded-full bg-gradient-to-b from-[#FFF8E1] to-[#FFE082] border-4 border-amber-400 shadow-md flex items-center justify-center mb-5"
           >
             <img
               src="/catalog/evergreen_v1/sprites/star.svg"
-              alt="Golden Completion Stamp"
+              alt=""
               className="w-20 h-20 object-contain"
             />
           </motion.div>
-
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3.5 py-1 text-xs font-extrabold text-emerald-800 mb-3">
-            <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-            Completion Stamp Earned
-          </span>
 
           <h1
             data-testid="completion-stamp-heading"
             className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight"
           >
-            Shabash, {child.display_name}! See you tomorrow!
+            {completionHeading}
           </h1>
 
-          <p className="mt-2 text-sm sm:text-base font-bold text-emerald-800">
-            {langMeta.shabashLine}
-          </p>
-
-          <p className="mt-3 text-xs sm:text-sm text-slate-600 font-medium">
-            Now is a lovely time to stretch, drink clean water, or look at a picture book offline.
-          </p>
-
-          {/* Calm rest-first footer: only sibling switcher if applicable */}
           {hasSiblings && (
-            <div className="mt-6 pt-5 border-t border-slate-100 flex justify-center">
+            <div className="mt-6 pt-5 border-t border-slate-100 w-full flex justify-center">
               <button
                 type="button"
+                aria-label="Switch Sibling"
                 data-testid="completion-switch-sibling"
                 onClick={() => {
+                  voicePlayer.stop();
                   soundSynth.playTap();
                   onSwitchSibling();
                 }}
-                className="inline-flex items-center gap-2 rounded-full bg-slate-100 hover:bg-emerald-50 border-2 border-slate-200 px-5 py-2.5 text-xs sm:text-sm font-extrabold text-slate-700 transition cursor-pointer"
+                className="w-14 h-14 rounded-full bg-slate-100 hover:bg-emerald-50 border-2 border-slate-200 flex items-center justify-center text-emerald-700 transition cursor-pointer"
               >
-                <Users className="w-4 h-4 text-emerald-700" />
-                <span>Switch Sibling Card</span>
+                <Users className="w-6 h-6" />
               </button>
             </div>
           )}
         </main>
 
-        <footer className="w-full max-w-4xl mx-auto text-center text-xs text-slate-500 font-medium">
-          Healthy Screen Cap • Zero Autoplay • Restful Wind-Down
-        </footer>
+        <div className="h-4" aria-hidden="true" />
       </div>
     );
   }
@@ -504,18 +491,14 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
         <img
           src={resolveAvatarSprite(child.avatar_id)}
           alt=""
-          className="w-20 h-20 object-contain animate-bounce mb-3"
+          className="w-24 h-24 object-contain animate-bounce"
         />
-        <p className="text-lg font-extrabold text-slate-800">
-          Opening {child.display_name}&apos;s Day {normalizedDay} Pack...
-        </p>
       </div>
     );
   }
 
   const moduleMeta = MODULE_META_BY_ID[currentScene.module];
-  const secondaryPrompt =
-    primaryLang !== 'en-IN' ? currentScene.localized_prompts?.['en-IN'] : undefined;
+  const moduleWord = moduleMeta ? moduleMeta.labels[primaryLang] : '';
 
   return (
     <div
@@ -529,24 +512,25 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
             : 'linear-gradient(180deg, #E8F5E9 0%, #FCFDF9 52%, #E3F2FD 100%)',
       }}
     >
-      {/* Top Bar: Road Back Button + Calm Progress Dots + Timer Badge + 2s Parent Lock */}
-      <header className="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-3.5 pb-2 flex items-center justify-between gap-2 flex-wrap">
+      {/* Clean Icon-First Top Bar: Road Back Circle + Calm Progress Dots + Timer Pill + 2s Parent Lock */}
+      <header className="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-3.5 pb-2 flex items-center justify-between gap-2">
         <button
           type="button"
+          aria-label="Road"
           onClick={() => {
+            voicePlayer.stop();
             soundSynth.stopLullaby();
             soundSynth.playTap();
             onExitToRoad();
           }}
-          className="inline-flex items-center gap-1.5 rounded-full bg-white/95 border-2 border-slate-200 px-3.5 py-1.5 text-xs sm:text-sm font-extrabold text-slate-700 shadow-2xs hover:border-emerald-300 cursor-pointer"
+          className="w-11 h-11 rounded-full bg-white/95 border-2 border-slate-200 flex items-center justify-center text-slate-700 shadow-2xs hover:border-emerald-300 cursor-pointer"
         >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Map</span>
+          <ArrowLeft className="w-5 h-5" />
         </button>
 
         {/* Calm Progress Dots */}
         <div
-          aria-label="Pack scene progress"
+          aria-label="Progress"
           data-testid="calm-progress-dots"
           className="flex items-center gap-2 bg-white/90 border border-slate-200/90 rounded-full px-3.5 py-2 shadow-2xs"
         >
@@ -578,72 +562,74 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
             }`}
           >
             {effectiveLockState === 'SOFT_WRAP' ? (
-              <>
-                <Moon className="w-3.5 h-3.5 text-indigo-700" />
-                <span>Wind-Down • {remainingMinDisplay}m</span>
-              </>
+              <Moon className="w-4 h-4 text-indigo-700" />
             ) : (
-              <>
-                <Clock className="w-3.5 h-3.5 text-emerald-700" />
-                <span>{remainingMinDisplay}m left</span>
-              </>
+              <Clock className="w-4 h-4 text-emerald-700" />
             )}
+            <span>{formatNumeralsForLang(remainingMinDisplay, primaryLang)}</span>
           </span>
 
-          <ParentHoldLockPill onUnlockRequest={onRequestParentGate} compact />
+          <ParentHoldLockPill
+            onUnlockRequest={onRequestParentGate}
+            languageTag={primaryLang}
+            iconOnly
+          />
         </div>
       </header>
 
-      {/* Soft-Wrap Gentle Wind-Down Banner */}
+      {/* Soft-Wrap Calm Visual Moon Cue */}
       {effectiveLockState === 'SOFT_WRAP' && (
         <div
           data-testid="soft-wrap-banner"
-          className="w-full max-w-4xl mx-auto px-4 sm:px-6 mt-1"
+          className="w-full max-w-xs mx-auto px-4 mt-1 flex justify-center"
         >
-          <div className="rounded-2xl bg-indigo-50/95 border border-indigo-200 px-4 py-2 text-center text-xs sm:text-sm font-bold text-indigo-950">
-            🌙 Cozy wind-down lullaby! Let&apos;s finish this calm activity, then rest our eyes.
+          <div className="inline-flex items-center gap-2 rounded-full bg-indigo-50/95 border border-indigo-200 px-4 py-1 text-base">
+            <span>🌙</span>
+            <span>🎵</span>
+            <span>✨</span>
           </div>
         </div>
       )}
 
-      {/* Main Play Stage: Module Pill + MamaMascot + Action-Triggered Video Button + Active Engine */}
+      {/* Main Play Stage */}
       <main className="w-full max-w-4xl mx-auto px-4 sm:px-6 py-3 flex-1 flex flex-col gap-3.5 justify-center">
-        {/* Scene Module & Action-Triggered Micro-Video Bar */}
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="inline-flex items-center gap-2 rounded-full bg-white/95 border border-slate-200 px-3.5 py-1 text-xs font-extrabold text-slate-800 shadow-2xs">
-            <span>{moduleMeta?.emoji ?? '🌟'}</span>
-            <span>{moduleMeta?.shortTitle ?? currentScene.module}</span>
-            <span className="text-slate-400">•</span>
-            <span className="text-emerald-800">{theme.title}</span>
+        {/* Compact Picture Badge + Action-Triggered Micro-Video Icon Pill */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-2 rounded-full bg-white/95 border border-slate-200 px-3 py-1 text-sm font-extrabold text-slate-800 shadow-2xs">
+            <span className="text-lg" aria-hidden="true">
+              {moduleMeta?.emoji ?? '🌟'}
+            </span>
+            <span className="text-lg" aria-hidden="true">
+              {theme.medallionEmoji}
+            </span>
+            {!isAge4 && moduleWord && <span>{moduleWord}</span>}
           </div>
 
           {currentScene.video_cue && (
             <button
               type="button"
+              aria-label="Story Video"
               data-testid="open-micro-video-btn"
               onClick={() => {
                 soundSynth.playTap();
                 setVideoModalOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 hover:bg-amber-200 border border-amber-300 px-3.5 py-1.5 text-xs font-extrabold text-amber-950 shadow-2xs transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 hover:bg-amber-200 border-2 border-amber-300 px-3.5 py-1.5 text-xs font-extrabold text-amber-950 shadow-2xs transition cursor-pointer"
             >
-              <Film className="w-3.5 h-3.5 text-amber-700" />
-              <span>
-                Tap to Watch Story ({Math.max(3, Math.min(15, currentScene.video_cue.duration_sec))}s)
-              </span>
+              <Film className="w-4 h-4 text-amber-700" />
+              <span aria-hidden="true">▶</span>
             </button>
           )}
         </div>
 
-        {/* Expressive Animated Mama Mascot */}
+        {/* Regional Female Mama Mascot */}
         <MamaMascot
           state={effectiveLockState === 'SOFT_WRAP' ? 'soft_wrap_wave' : mamaState}
-          promptText={currentScene.mama_prompt}
-          secondaryPromptText={secondaryPrompt}
-          gentleCueText={gentleCue}
+          promptText={scenePromptText}
           visemeLevel={visemeLevel}
           languageTag={primaryLang}
-          onTapSpeak={() => speakCurrentScenePrompt(currentScene)}
+          ageYears={child.age_years}
+          onTapSpeak={() => speakCurrentScenePrompt(scenePromptText)}
         />
 
         {/* Tactile Activity Engine Switcher */}
@@ -652,7 +638,9 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
             <TapEngine
               scene={currentScene}
               themeId={pack.theme_id ?? theme.themeId}
-              onGentleRetry={(cue) => setGentleCue(cue)}
+              ageYears={child.age_years}
+              languageTag={primaryLang}
+              onGentleRetry={() => speakCurrentScenePrompt(scenePromptText)}
               onComplete={handleSceneCompleted}
             />
           )}
@@ -661,7 +649,9 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
             <DragDropEngine
               scene={currentScene}
               themeId={pack.theme_id ?? theme.themeId}
-              onGentleRetry={(cue) => setGentleCue(cue)}
+              ageYears={child.age_years}
+              languageTag={primaryLang}
+              onGentleRetry={() => speakCurrentScenePrompt(scenePromptText)}
               onComplete={handleSceneCompleted}
             />
           )}
@@ -670,7 +660,9 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
             <SortEngine
               scene={currentScene}
               themeId={pack.theme_id ?? theme.themeId}
-              onGentleRetry={(cue) => setGentleCue(cue)}
+              ageYears={child.age_years}
+              languageTag={primaryLang}
+              onGentleRetry={() => speakCurrentScenePrompt(scenePromptText)}
               onComplete={handleSceneCompleted}
             />
           )}
@@ -678,7 +670,9 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
           {currentScene.interaction === 'trace' && (
             <TraceCanvasEngine
               scene={currentScene}
-              onGentleRetry={(cue) => setGentleCue(cue)}
+              ageYears={child.age_years}
+              languageTag={primaryLang}
+              onGentleRetry={() => speakCurrentScenePrompt(scenePromptText)}
               onComplete={handleSceneCompleted}
             />
           )}
@@ -688,6 +682,8 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
               child={child}
               scene={currentScene}
               themeId={pack.theme_id ?? theme.themeId}
+              ageYears={child.age_years}
+              languageTag={primaryLang}
               isOfflinePreview={isOfflinePreview}
               onMamaStateChange={(st) => {
                 if (effectiveLockState !== 'SOFT_WRAP') {
@@ -695,7 +691,7 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
                 }
               }}
               onVisemeLevel={setVisemeLevel}
-              onGentleRetry={(cue) => setGentleCue(cue)}
+              onGentleRetry={() => speakCurrentScenePrompt(scenePromptText)}
               onComplete={handleSceneCompleted}
             />
           )}
@@ -705,12 +701,11 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
       {/* AlphabetApp Radial Prev / Repeat-Prompt / Next Navigation Footer */}
       <footer className="w-full max-w-3xl mx-auto px-6 pt-2 pb-5">
         <div className="flex items-center justify-between">
-          {/* Previous Button (AlphabetApp #4ECDC4 -> #44A08D radial) */}
           <button
             type="button"
             disabled={currentSceneIdx === 0}
             data-testid="scene-prev-button"
-            aria-label="Previous activity"
+            aria-label="Previous"
             onClick={() => {
               if (currentSceneIdx > 0) {
                 navigator.vibrate?.(15);
@@ -729,16 +724,15 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
             <ArrowLeft className="w-7 h-7 stroke-[2.6]" />
           </button>
 
-          {/* Center Repeat-Prompt Radial Button (AlphabetApp #FF6B6B -> #FF8E53) */}
           <div className="flex flex-col items-center">
             <button
               type="button"
               data-testid="scene-repeat-prompt-button"
-              aria-label="Repeat Mama prompt"
+              aria-label="Repeat"
               onClick={() => {
                 navigator.vibrate?.(15);
                 soundSynth.playTap();
-                speakCurrentScenePrompt(currentScene);
+                speakCurrentScenePrompt(scenePromptText);
               }}
               className="w-18 h-18 rounded-full flex items-center justify-center text-white shadow-lg active:scale-95 transition cursor-pointer"
               style={{
@@ -747,18 +741,18 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
             >
               <RotateCw className="w-8 h-8 stroke-[2.6]" />
             </button>
-            <span className="mt-1.5 text-xs font-extrabold text-slate-700">
-              {currentSceneIdx + 1} / {scenes.length}
-            </span>
+            {!isAge4 && (
+              <span className="mt-1 text-xs font-extrabold text-slate-700">
+                {formatNumeralsForLang(currentSceneIdx + 1, primaryLang)} /{' '}
+                {formatNumeralsForLang(scenes.length, primaryLang)}
+              </span>
+            )}
           </div>
 
-          {/* Next Button (AlphabetApp #45B7D1 -> #2980B9 radial) */}
           <button
             type="button"
             data-testid="scene-next-button"
-            aria-label={
-              currentSceneIdx < scenes.length - 1 ? 'Next activity' : 'Finish today pack'
-            }
+            aria-label="Next"
             onClick={() => {
               navigator.vibrate?.(15);
               soundSynth.playTap();
@@ -782,11 +776,12 @@ export const ChildPlayView: React.FC<ChildPlayViewProps> = ({
         </div>
       </footer>
 
-      {/* Action-Triggered Bounded Micro-Video Modal (autoplay=false) */}
       <MicroVideoModal
         open={videoModalOpen}
         scene={currentScene}
         themeId={pack.theme_id ?? theme.themeId}
+        languageTag={primaryLang}
+        ageYears={child.age_years}
         onClose={() => setVideoModalOpen(false)}
       />
     </div>

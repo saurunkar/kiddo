@@ -22,6 +22,7 @@ COLLECTIONS: tuple[str, ...] = (
     "usage_quotas",
     "telemetry_events",
     "concept_cards",
+    "book_jobs",
     "daily_packs",
     "parent_audit_events",
     "quarantine_items",
@@ -46,6 +47,7 @@ _FAMILY_SCOPED_COLLECTIONS: tuple[str, ...] = (
     "usage_quotas",
     "telemetry_events",
     "concept_cards",
+    "book_jobs",
     "daily_packs",
     "parent_audit_events",
     "quarantine_items",
@@ -194,6 +196,18 @@ class StorageBackend(ABC):
     def list_concept_cards(self, family_id: str | None = None) -> list[dict[str, Any]]:
         return self.list_docs(
             "concept_cards",
+            filters={"family_id": family_id} if family_id is not None else None,
+        )
+
+    def get_book_job(self, job_key: str) -> dict[str, Any] | None:
+        return self.get_doc("book_jobs", job_key)
+
+    def put_book_job(self, job_key: str, data: dict[str, Any]) -> None:
+        self.put_doc("book_jobs", job_key, data)
+
+    def list_book_jobs(self, family_id: str | None = None) -> list[dict[str, Any]]:
+        return self.list_docs(
+            "book_jobs",
             filters={"family_id": family_id} if family_id is not None else None,
         )
 

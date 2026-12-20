@@ -3,6 +3,7 @@
 from src.live_voice.live4_service import (
     CONSTRAINED_WS_URL,
     DEFAULT_LIVE4_UI_TOOLS,
+    FEMALE_VOICE_BY_LANGUAGE,
     LIVE_MODEL,
     MAX_EPHEMERAL_TTL_SEC,
     SUPPORTED_LANGUAGE_INSTRUCTIONS,
@@ -10,6 +11,7 @@ from src.live_voice.live4_service import (
     LiveVoiceSessionManager,
     build_live4_setup,
     filter_leading_zero_pcm,
+    resolve_female_voice_name,
 )
 from src.live_voice.router import (
     LiveTokenRequest,
@@ -23,6 +25,7 @@ from src.live_voice.router import (
 __all__ = [
     "CONSTRAINED_WS_URL",
     "DEFAULT_LIVE4_UI_TOOLS",
+    "FEMALE_VOICE_BY_LANGUAGE",
     "LIVE_MODEL",
     "MAX_EPHEMERAL_TTL_SEC",
     "SUPPORTED_LANGUAGE_INSTRUCTIONS",
@@ -35,5 +38,6 @@ __all__ = [
     "create_live_voice_router",
     "filter_leading_zero_pcm",
     "get_live_voice_deps",
+    "resolve_female_voice_name",
     "router",
 ]

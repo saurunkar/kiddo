@@ -1,13 +1,22 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { Check, Plus, Sparkles } from 'lucide-react';
-import type { DragDropSpec, PackScene } from '../../types/contracts';
+import { Check, Plus } from 'lucide-react';
+import type { AgeYears, DragDropSpec, LanguageTag, PackScene } from '../../types/contracts';
 import { soundSynth } from '../../lib/soundSynth';
-import { describeItemVisual, THEME_BY_ID } from '../curriculumMeta';
+import { voicePlayer } from '../../lib/voicePlayer';
+import {
+  describeItemVisual,
+  LANGUAGE_META,
+  SEQUENCE_SLOT_WORDS,
+  THEME_BY_ID,
+} from '../curriculumMeta';
+import { HandHintOverlay } from '../HandHintOverlay';
 
 export interface DragDropEngineProps {
   scene: PackScene;
   themeId?: string | null;
+  ageYears?: AgeYears;
+  languageTag?: LanguageTag;
   disabled?: boolean;
   onGentleRetry: (cue: string) => void;
   onComplete: () => void;
@@ -40,6 +49,8 @@ function deterministicShuffle(items: string[], seedStr: string): string[] {
 export const DragDropEngine: React.FC<DragDropEngineProps> = ({
   scene,
   themeId,
+  ageYears = 5,
+  languageTag = 'en-IN',
   disabled = false,
   onGentleRetry,
   onComplete,
@@ -52,11 +63,12 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
       kind: 'drag_drop',
       draggable_ids: ['step_1', 'step_2', 'step_3'],
       drop_zone_map: { step_1: 'slot_1', step_2: 'slot_2', step_3: 'slot_3' },
-      gentle_retry_cue: 'Almost there! Slide or tap a card, then tap its matching spot.',
     };
   }, [scene.interaction_spec]);
 
   const theme = themeId ? THEME_BY_ID[themeId] : undefined;
+  const isAge4 = ageYears === 4;
+  const langMeta = LANGUAGE_META[languageTag] ?? LANGUAGE_META['en-IN'];
 
   const zoneIds = useMemo(() => {
     const seen: string[] = [];
@@ -77,6 +89,7 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [activeDrag, setActiveDrag] = useState<ActivePointerDrag | null>(null);
   const [hoveredZoneId, setHoveredZoneId] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
   const [completed, setCompleted] = useState(false);
 
   const zoneRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -87,6 +100,7 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
     setSelectedItemId(null);
     setActiveDrag(null);
     setHoveredZoneId(null);
+    setRetryCount(0);
     setCompleted(false);
   }, [scene.scene_id]);
 
@@ -97,7 +111,7 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
       const el = zoneRefs.current[zoneId];
       if (!el) continue;
       const rect = el.getBoundingClientRect();
-      const pad = 18;
+      const pad = 20;
       if (
         clientX >= rect.left - pad &&
         clientX <= rect.right + pad &&
@@ -113,9 +127,13 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
   const attemptPlace = (itemId: string, targetZoneId: string) => {
     if (disabled || completed) return;
     const expectedZone = spec.drop_zone_map[itemId];
+    const vis = describeItemVisual(itemId, themeId, languageTag);
+
     if (expectedZone === targetZoneId) {
       navigator.vibrate?.(20);
       soundSynth.playSuccess();
+      void voicePlayer.speak({ text: vis.spokenWord, languageTag });
+
       const nextPlaced = { ...placedByZone, [targetZoneId]: itemId };
       setPlacedByZone(nextPlaced);
       setSelectedItemId(null);
@@ -125,89 +143,60 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
       );
       if (allSatisfied) {
         setCompleted(true);
+        void voicePlayer.speak({ text: langMeta.praiseWord, languageTag });
         window.setTimeout(() => {
           onComplete();
         }, 700);
       }
     } else {
       navigator.vibrate?.(15);
+      setRetryCount((c) => c + 1);
       soundSynth.playGentleRetry();
-      onGentleRetry(
-        spec.gentle_retry_cue ?? 'Almost there! Let us try sliding or tapping the matching spot.',
-      );
+      onGentleRetry('');
     }
   };
 
-  const getZoneLabel = (zoneId: string, idx: number): { title: string; subtitle: string } => {
-    if (isCombineLab) {
-      return {
-        title: 'Vessel ② • Action Spark',
-        subtitle: 'क्रिया स्लॉट • Drop or Tap Here',
-      };
-    }
-    if (scene.module === 'story_sequence') {
-      const titles = ['1 • First', '2 • Next', '3 • Last'];
-      const subs = ['पहले • Pehle', 'फिर • Phir', 'आख़िर • Aakhir'];
-      return {
-        title: titles[idx] ?? `Step ${idx + 1}`,
-        subtitle: subs[idx] ?? 'Story Beat',
-      };
-    }
-    return {
-      title: `Mat Spot ${idx + 1}`,
-      subtitle: `पैटर्न ${idx + 1} • Drop Here`,
-    };
-  };
-
-  const activeDragVisual = activeDrag ? describeItemVisual(activeDrag.itemId, themeId) : null;
+  const activeDragVisual = activeDrag
+    ? describeItemVisual(activeDrag.itemId, themeId, languageTag)
+    : null;
 
   return (
     <div
       data-testid="drag-drop-engine"
-      className="w-full flex flex-col gap-4 select-none"
+      className="relative w-full flex flex-col gap-4 select-none"
       style={{ touchAction: 'none' }}
     >
+      <HandHintOverlay mode="drag" sceneKey={scene.scene_id} retrySignal={retryCount} />
+
       {/* Element-Friends Two-Slot Combine Lab OR 3-Panel Sequence Drop Zones */}
       {isCombineLab ? (
-        <div className="bg-gradient-to-br from-[#E8F5E9]/85 via-[#FCFDF9] to-[#E0F7FA]/85 rounded-3xl border-2 border-teal-200 p-4 sm:p-5 shadow-xs">
-          <div className="text-center mb-3">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white border border-teal-200 px-3 py-1 text-xs font-extrabold text-teal-900">
-              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-              Wonder Combine Lab • दो स्लॉट जोड़ो
-            </span>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-5">
-            {/* Slot 1: Pre-loaded Theme Object Vessel (element-friends Vessel 1) */}
-            <div className="w-full sm:w-48 min-h-[124px] rounded-3xl bg-white border-3 border-emerald-300 p-3.5 flex flex-col items-center justify-center text-center shadow-xs">
-              <span className="text-[11px] font-extrabold uppercase text-emerald-800 mb-1">
-                Vessel ① • Ready
-              </span>
+        <div className="bg-gradient-to-br from-[#E8F5E9]/85 via-[#FCFDF9] to-[#E0F7FA]/85 rounded-3xl border-3 border-teal-200 p-5 shadow-xs">
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-4 sm:gap-6">
+            {/* Slot 1: Picture Vessel */}
+            <div className="w-36 sm:w-44 h-34 rounded-3xl bg-white border-4 border-emerald-300 p-3 flex flex-col items-center justify-center text-center shadow-xs">
               <img
                 src={theme?.spritePath ?? '/catalog/evergreen_v1/sprites/mango.svg'}
-                alt={theme?.title ?? 'Theme object'}
-                className="w-12 h-12 object-contain mb-1"
+                alt=""
+                className="w-18 h-18 object-contain"
               />
-              <span className="text-xs font-extrabold text-slate-800">
-                {theme?.title ?? 'Wonder Object'}
-              </span>
             </div>
 
-            {/* Pulsing Plus / Bond Connector */}
+            {/* Pulsing Plus Connector */}
             <motion.div
               animate={{ scale: [1, 1.15, 1] }}
               transition={{ duration: 1.4, repeat: Infinity }}
-              className="w-10 h-10 rounded-full bg-amber-100 border-2 border-amber-300 flex items-center justify-center text-amber-800 shrink-0"
+              className="w-11 h-11 rounded-full bg-amber-100 border-2 border-amber-300 flex items-center justify-center text-amber-800 shrink-0"
             >
-              <Plus className="w-5 h-5 stroke-[3]" />
+              <Plus className="w-6 h-6 stroke-[3]" />
             </motion.div>
 
-            {/* Slot 2: Interactive Drop Zone (Vessel 2) */}
-            {zoneIds.map((zoneId, idx) => {
+            {/* Slot 2: Drop Vessel */}
+            {zoneIds.map((zoneId) => {
               const placedId = placedByZone[zoneId];
-              const placedItem = placedId ? describeItemVisual(placedId, themeId) : null;
+              const placedItem = placedId
+                ? describeItemVisual(placedId, themeId, languageTag)
+                : null;
               const isHovered = hoveredZoneId === zoneId || Boolean(selectedItemId && !placedId);
-              const meta = getZoneLabel(zoneId, idx);
 
               return (
                 <div
@@ -221,60 +210,59 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
                       attemptPlace(selectedItemId, zoneId);
                     }
                   }}
-                  className={`w-full sm:w-52 min-h-[124px] rounded-3xl p-3.5 border-3 transition flex flex-col items-center justify-center text-center cursor-pointer ${
+                  className={`w-36 sm:w-44 h-34 rounded-3xl p-3 border-4 transition flex flex-col items-center justify-center text-center cursor-pointer ${
                     placedItem
                       ? 'bg-emerald-50 border-emerald-500 shadow-md'
                       : isHovered
-                        ? 'bg-amber-50 border-amber-400 border-dashed scale-[1.02]'
+                        ? 'bg-amber-50 border-amber-400 border-dashed scale-105'
                         : 'bg-white/90 border-teal-300 border-dashed'
                   }`}
                 >
                   {placedItem ? (
                     <>
-                      <span className="inline-flex items-center gap-1 text-xs font-extrabold text-emerald-800 mb-1">
-                        <Check className="w-4 h-4 stroke-[3]" /> Combined!
-                      </span>
-                      <span className="text-3xl mb-1">{placedItem.emoji}</span>
-                      <span className="text-xs font-extrabold text-slate-900">
-                        {placedItem.label}
-                      </span>
+                      <span className="text-4xl">{placedItem.emoji}</span>
+                      {!isAge4 && (
+                        <span className="mt-1 text-sm font-extrabold text-emerald-900">
+                          {placedItem.label}
+                        </span>
+                      )}
                     </>
                   ) : (
-                    <>
-                      <span className="text-xs font-extrabold text-teal-900">{meta.title}</span>
-                      <span className="text-[11px] font-semibold text-slate-500 mt-1">
-                        {selectedItemId ? 'Tap here to place!' : meta.subtitle}
-                      </span>
-                    </>
+                    <span className="text-4xl opacity-45" aria-hidden="true">
+                      ✨
+                    </span>
                   )}
                 </div>
               );
             })}
           </div>
 
-          {/* Celebration Effect Banner once Combined */}
-          {completed && theme && (
+          {completed && (
             <motion.div
-              initial={{ opacity: 0, scale: 0.92 }}
+              initial={{ opacity: 0, scale: 0.9 }}
               animate={{ opacity: 1, scale: 1 }}
-              className="mt-4 rounded-2xl bg-emerald-600 text-white px-4 py-3 text-center font-extrabold text-sm shadow-md"
+              className="mt-4 flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 text-white px-4 py-2.5 font-extrabold text-base shadow-md"
             >
-              ⚡ {theme.causeEffectPair[1]}
+              <Check className="w-5 h-5 stroke-[3]" />
+              <span>🌟 {langMeta.praiseWord}!</span>
             </motion.div>
           )}
         </div>
       ) : (
-        /* 3-Panel Story Sequence / Pattern Mat Drop Zones */
+        /* 3-Panel Sequence / Pattern Mat Drop Zones with 1 • 2 • 3 Visual Dots */
         <div
-          className={`grid gap-3 ${
-            zoneIds.length >= 3 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2'
+          className={`grid gap-3.5 ${
+            zoneIds.length >= 3 ? 'grid-cols-3' : 'grid-cols-2'
           }`}
         >
           {zoneIds.map((zoneId, idx) => {
             const placedId = placedByZone[zoneId];
-            const placedItem = placedId ? describeItemVisual(placedId, themeId) : null;
+            const placedItem = placedId
+              ? describeItemVisual(placedId, themeId, languageTag)
+              : null;
             const isHighlighted = hoveredZoneId === zoneId || Boolean(selectedItemId && !placedId);
-            const meta = getZoneLabel(zoneId, idx);
+            const slotWordMap = SEQUENCE_SLOT_WORDS[idx];
+            const slotWord = slotWordMap ? slotWordMap[languageTag] : undefined;
 
             return (
               <div
@@ -286,53 +274,70 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
                 onClick={() => {
                   if (selectedItemId && !placedId) {
                     attemptPlace(selectedItemId, zoneId);
+                  } else if (slotWord) {
+                    soundSynth.playTap();
+                    void voicePlayer.speak({ text: slotWord, languageTag });
                   }
                 }}
-                className={`min-h-[118px] rounded-3xl p-3.5 border-3 transition flex flex-col items-center justify-center text-center cursor-pointer ${
+                className={`min-h-[128px] sm:min-h-[142px] rounded-3xl p-3 border-4 transition flex flex-col items-center justify-between text-center cursor-pointer ${
                   placedItem
                     ? 'bg-emerald-50 border-emerald-500 shadow-sm'
                     : isHighlighted
-                      ? 'bg-amber-50/90 border-amber-400 border-dashed scale-[1.01]'
+                      ? 'bg-amber-50/90 border-amber-400 border-dashed scale-[1.02]'
                       : 'bg-white/90 border-slate-300 border-dashed'
                 }`}
               >
-                <span className="text-xs font-extrabold uppercase tracking-wide text-emerald-900">
-                  {meta.title}
-                </span>
+                {/* Visual Dots (1 • 2 • 3) */}
+                <div className="flex items-center gap-1.5 pt-1" aria-hidden="true">
+                  {Array.from({ length: idx + 1 }, (_, dIdx) => (
+                    <span
+                      key={dIdx}
+                      className="w-3 h-3 rounded-full bg-amber-500 inline-block"
+                    />
+                  ))}
+                </div>
+
                 {placedItem ? (
                   <motion.div
-                    initial={{ scale: 0.85 }}
+                    initial={{ scale: 0.8 }}
                     animate={{ scale: 1 }}
-                    className="mt-1.5 flex flex-col items-center"
+                    className="my-auto flex flex-col items-center"
                   >
-                    <span className="text-2xl">{placedItem.emoji}</span>
-                    <span className="text-xs sm:text-sm font-extrabold text-slate-900 mt-0.5">
-                      {placedItem.label}
-                    </span>
+                    {placedItem.spritePath ? (
+                      <img src={placedItem.spritePath} alt="" className="w-12 h-12 object-contain" />
+                    ) : (
+                      <span className="text-4xl">{placedItem.emoji}</span>
+                    )}
+                    {!isAge4 && (
+                      <span className="mt-1 text-xs sm:text-sm font-extrabold text-slate-900 line-clamp-1">
+                        {placedItem.label}
+                      </span>
+                    )}
                   </motion.div>
                 ) : (
-                  <span className="mt-2 text-xs font-semibold text-slate-500">
-                    {selectedItemId ? 'Tap to place card here' : meta.subtitle}
-                  </span>
+                  <div className="my-auto flex flex-col items-center">
+                    <span className="w-10 h-10 rounded-full bg-slate-100 border border-dashed border-slate-300" />
+                    {!isAge4 && slotWord && (
+                      <span className="mt-1.5 text-xs font-extrabold text-slate-500">
+                        {slotWord}
+                      </span>
+                    )}
+                  </div>
                 )}
+
+                <span className="h-1" aria-hidden="true" />
               </div>
             );
           })}
         </div>
       )}
 
-      {/* Draggable + Tap-to-Place Card Tray */}
-      <div className="bg-white/90 rounded-3xl border-2 border-slate-200/90 p-3.5 sm:p-4">
-        <p className="text-center text-xs font-bold text-slate-600 mb-3">
-          {selectedItemId
-            ? '👆 Now tap a glowing spot above to place your card!'
-            : '🖐️ Slide a card to its spot — or tap a card, then tap a spot!'}
-        </p>
-
-        <div className="flex flex-wrap items-center justify-center gap-3">
+      {/* Tactile Draggable + Tap-to-Place Picture Cards (Zero instruction text!) */}
+      <div className="bg-white/90 rounded-3xl border-2 border-slate-200/90 p-4">
+        <div className="flex flex-wrap items-center justify-center gap-3.5">
           {shuffledDraggables.map((itemId) => {
             if (placedItemSet.has(itemId)) return null;
-            const item = describeItemVisual(itemId, themeId);
+            const item = describeItemVisual(itemId, themeId, languageTag);
             const isSelected = selectedItemId === itemId;
             const isBeingDragged = activeDrag?.itemId === itemId;
 
@@ -341,12 +346,14 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
                 key={itemId}
                 role="button"
                 tabIndex={0}
+                aria-label={item.spokenWord}
                 data-testid={`draggable-card-${itemId}`}
                 style={{ touchAction: 'none' }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     soundSynth.playTap();
+                    void voicePlayer.speak({ text: item.spokenWord, languageTag });
                     setSelectedItemId((prev) => (prev === itemId ? null : itemId));
                   }
                 }}
@@ -385,8 +392,8 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
                   if (hitZone && !placedByZone[hitZone]) {
                     attemptPlace(itemId, hitZone);
                   } else if (moveDist < 14) {
-                    // Tap-to-place fallback!
                     soundSynth.playTap();
+                    void voicePlayer.speak({ text: item.spokenWord, languageTag });
                     setSelectedItemId((prev) => (prev === itemId ? null : itemId));
                   }
                 }}
@@ -395,7 +402,7 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
                   setHoveredZoneId(null);
                   pointerStartPosRef.current = null;
                 }}
-                className={`min-w-[140px] sm:min-w-[168px] rounded-2xl px-4 py-3 border-3 shadow-sm flex items-center gap-3 transition cursor-grab active:cursor-grabbing ${
+                className={`min-w-[104px] sm:min-w-[124px] min-h-[104px] rounded-3xl px-4 py-3 border-4 shadow-sm flex flex-col items-center justify-center gap-1.5 transition cursor-grab active:cursor-grabbing ${
                   isBeingDragged
                     ? 'opacity-45 scale-95 border-amber-400 bg-amber-50'
                     : isSelected
@@ -404,18 +411,21 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
                 }`}
               >
                 {item.spritePath ? (
-                  <img src={item.spritePath} alt="" className="w-9 h-9 object-contain shrink-0" />
+                  <img
+                    src={item.spritePath}
+                    alt=""
+                    className={isAge4 ? 'w-16 h-16 object-contain' : 'w-12 h-12 object-contain'}
+                  />
                 ) : (
-                  <span className="text-2xl shrink-0">{item.emoji}</span>
+                  <span className={isAge4 ? 'text-5xl' : 'text-4xl'} aria-hidden="true">
+                    {item.emoji}
+                  </span>
                 )}
-                <div className="text-left">
-                  <p className="text-sm font-extrabold text-slate-900 leading-tight">
+                {!isAge4 && (
+                  <span className="text-sm font-extrabold text-slate-900 leading-tight">
                     {item.label}
-                  </p>
-                  <p className="text-[11px] font-semibold text-slate-500">
-                    {item.bilingualHint}
-                  </p>
-                </div>
+                  </span>
+                )}
               </div>
             );
           })}
@@ -426,11 +436,13 @@ export const DragDropEngine: React.FC<DragDropEngineProps> = ({
       {activeDrag && activeDragVisual && (
         <div
           aria-hidden="true"
-          className="fixed z-50 pointer-events-none -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white border-3 border-amber-400 shadow-xl px-4 py-2.5 flex items-center gap-2.5"
+          className="fixed z-50 pointer-events-none -translate-x-1/2 -translate-y-1/2 rounded-3xl bg-white border-4 border-amber-400 shadow-xl p-3 flex flex-col items-center gap-1"
           style={{ left: activeDrag.x, top: activeDrag.y }}
         >
-          <span className="text-2xl">{activeDragVisual.emoji}</span>
-          <span className="text-sm font-extrabold text-slate-900">{activeDragVisual.label}</span>
+          <span className="text-4xl">{activeDragVisual.emoji}</span>
+          {!isAge4 && (
+            <span className="text-xs font-extrabold text-slate-900">{activeDragVisual.label}</span>
+          )}
         </div>
       )}
     </div>

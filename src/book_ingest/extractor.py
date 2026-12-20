@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
+import os
 import re
 import uuid
 from collections import Counter
@@ -154,54 +156,87 @@ def _deterministic_extract_from_image(image_bytes: bytes) -> _ExtractedConceptsP
         )
 
 
+def _strip_json_fences(raw: str) -> str:
+    cleaned = raw.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    return cleaned.strip()
+
+
 def _extract_with_live_gemini(
     *,
     raw_text: str | None,
     image_bytes: bytes | None,
     config: AppConfig,
 ) -> _ExtractedConceptsPayload | None:
-    """Invoke gemini-helium via google-genai (vertexai=True, store=False)."""
+    """Invoke gemini-helium (`store=False`), preferring GEMINI_API_KEY v1beta then Vertex AI."""
+    if not raw_text and not image_bytes:
+        return None
     try:
         from google import genai
         from google.genai import types
 
-        client = genai.Client(
-            vertexai=True,
-            project=config.gcp_project,
-            location=config.vertex_ai_location,
-        )
-        prompt = (
-            "Extract ONLY derived, copyright-safe early-childhood (ages 4-6) concept labels "
-            "as JSON with keys: objects (list of short nouns), phonics_cues (list of short "
-            "'/x/ as in word' cues), counting_motifs (list of short '<n> <noun>' motifs). "
-            "NEVER quote or copy sentences from the source material."
-        )
-        input_payload: list[Any] = [prompt]
-        if raw_text:
-            input_payload.append(raw_text[:8000])
-        if image_bytes:
-            input_payload.append(types.Part.from_bytes(data=image_bytes, mime_type="image/png"))
-
-        # Prefer Interactions API when available so store=False is explicit.
-        if hasattr(client, "interactions") and not image_bytes:
-            interaction = client.interactions.create(
-                model=HELIUM_MODEL_NAME,
-                input=f"{prompt}\n\n{(raw_text or '')[:8000]}",
-                store=False,
-            )
-            text = getattr(interaction, "output_text", None) or str(interaction)
+        api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+        if api_key:
+            client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
         else:
+            client = genai.Client(
+                vertexai=True,
+                project=config.gcp_project,
+                location=config.vertex_ai_location,
+            )
+
+        prompt = (
+            "Inspect the uploaded children's book page image and/or text. "
+            "Extract ONLY derived, copyright-safe early-childhood (ages 4-6) concept labels "
+            "as JSON with keys: objects (list of 1-word concrete nouns pictured or mentioned), "
+            "phonics_cues (list of short '/x/ as in word' cues), and counting_motifs (list of "
+            "short '<n> <noun>' motifs). NEVER quote or copy sentences from the source material."
+        )
+
+        text_out = ""
+        if hasattr(client, "interactions"):
+            try:
+                interaction_inputs: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
+                if raw_text and raw_text.strip():
+                    interaction_inputs.append({"type": "text", "text": raw_text[:8000]})
+                if image_bytes:
+                    interaction_inputs.append(
+                        {
+                            "type": "image",
+                            "data": base64.b64encode(image_bytes).decode("ascii"),
+                            "mime_type": "image/png",
+                        }
+                    )
+                interaction = client.interactions.create(
+                    model=HELIUM_MODEL_NAME,
+                    input=interaction_inputs,
+                    response_format=_ExtractedConceptsPayload.model_json_schema(),
+                    store=False,
+                )
+                candidate_text = getattr(interaction, "output_text", None)
+                if isinstance(candidate_text, str) and candidate_text.strip():
+                    text_out = candidate_text
+            except Exception:
+                text_out = ""
+
+        if not text_out.strip():
+            input_payload: list[Any] = [prompt]
+            if raw_text and raw_text.strip():
+                input_payload.append(raw_text[:8000])
+            if image_bytes:
+                input_payload.append(types.Part.from_bytes(data=image_bytes, mime_type="image/png"))
             response = client.models.generate_content(
                 model=HELIUM_MODEL_NAME,
                 contents=input_payload,
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
-                    temperature=0.1,
                 ),
             )
-            text = response.text or ""
+            text_out = response.text or ""
 
-        parsed = json.loads(text)
+        parsed = json.loads(_strip_json_fences(text_out))
         return _ExtractedConceptsPayload.model_validate(parsed)
     except Exception as exc:
         logger.warning(
@@ -250,24 +285,32 @@ def extract_concept_card(
         return payload.model_dump(mode="json")
 
     extracted: _ExtractedConceptsPayload | None = None
-    try:
-        from src.agents.curriculum_graph import run_adk_book_ingest
-
-        raw_agent_out, _ = run_adk_book_ingest(
-            family_id=family_id,
-            job_id=job_id,
+    if use_live_model and (raw_text or image_bytes):
+        extracted = _extract_with_live_gemini(
             raw_text=raw_text,
             image_bytes=image_bytes,
-            deterministic_miner=_mine_deterministic,
-            use_live_model=use_live_model,
             config=resolved_config,
         )
-        extracted = _ExtractedConceptsPayload.model_validate(raw_agent_out)
-    except Exception as exc:
-        logger.warning(
-            "adk_book_ingest_fallback",
-            extra={"structured": {"error_type": type(exc).__name__}},
-        )
+
+    if extracted is None:
+        try:
+            from src.agents.curriculum_graph import run_adk_book_ingest
+
+            raw_agent_out, _ = run_adk_book_ingest(
+                family_id=family_id,
+                job_id=job_id,
+                raw_text=raw_text,
+                image_bytes=image_bytes,
+                deterministic_miner=_mine_deterministic,
+                use_live_model=use_live_model,
+                config=resolved_config,
+            )
+            extracted = _ExtractedConceptsPayload.model_validate(raw_agent_out)
+        except Exception as exc:
+            logger.warning(
+                "adk_book_ingest_fallback",
+                extra={"structured": {"error_type": type(exc).__name__}},
+            )
 
     if extracted is None:
         extracted = _ExtractedConceptsPayload.model_validate(_mine_deterministic())

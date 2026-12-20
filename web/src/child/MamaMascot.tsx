@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import type { LanguageTag } from '../types/contracts';
+import { Volume2, VolumeX } from 'lucide-react';
+import type { AgeYears, LanguageTag } from '../types/contracts';
 import { soundSynth } from '../lib/soundSynth';
-import { LANGUAGE_META } from './curriculumMeta';
+import { MAMA_REGIONAL_STYLE } from './curriculumMeta';
 
 export type MamaMascotState =
   | 'idle'
@@ -14,10 +15,10 @@ export type MamaMascotState =
 export interface MamaMascotProps {
   state: MamaMascotState;
   promptText: string;
-  secondaryPromptText?: string;
   gentleCueText?: string | null;
   visemeLevel?: number;
   languageTag?: LanguageTag;
+  ageYears?: AgeYears;
   onMuteToggle?: (muted: boolean) => void;
   onTapSpeak?: () => void;
 }
@@ -29,19 +30,23 @@ const VISEME_SEQUENCE: readonly VisemeShape[] = ['ah', 'ee', 'oh', 'mm', 'ah', '
 export const MamaMascot: React.FC<MamaMascotProps> = ({
   state,
   promptText,
-  secondaryPromptText,
-  gentleCueText,
   visemeLevel = 0,
   languageTag = 'en-IN',
+  ageYears = 5,
   onMuteToggle,
   onTapSpeak,
 }) => {
   const [isMuted, setIsMuted] = useState<boolean>(() => soundSynth.isMuted);
   const [visemeTick, setVisemeTick] = useState<number>(0);
+  const [showAge4Caption, setShowAge4Caption] = useState<boolean>(false);
 
   useEffect(() => {
     setIsMuted(soundSynth.isMuted);
   }, [state]);
+
+  useEffect(() => {
+    setShowAge4Caption(false);
+  }, [promptText, languageTag]);
 
   useEffect(() => {
     if (state !== 'speaking') {
@@ -71,296 +76,402 @@ export const MamaMascot: React.FC<MamaMascotProps> = ({
     onMuteToggle?.(nextMuted);
   };
 
-  const langMeta = LANGUAGE_META[languageTag] ?? LANGUAGE_META['en-IN'];
-
-  const stateBadge = (() => {
-    switch (state) {
-      case 'listening':
-        return { label: 'Mama is Listening...', bg: '#E0F7FA', text: '#006064', border: '#4DD0E1' };
-      case 'speaking':
-        return { label: 'Mama Speaking', bg: '#FFF3E0', text: '#E65100', border: '#FFB74D' };
-      case 'encouraging':
-        return { label: 'Shabash! Great Try!', bg: '#E8F5E9', text: '#1B5E20', border: '#81C784' };
-      case 'soft_wrap_wave':
-        return { label: 'Calm Wind-Down Time', bg: '#EDE7F6', text: '#311B92', border: '#B39DDB' };
-      default:
-        return { label: `Mama • ${langMeta.pillLabel}`, bg: '#FFFDE7', text: '#795548', border: '#FFE082' };
-    }
-  })();
+  const style = MAMA_REGIONAL_STYLE[languageTag] ?? MAMA_REGIONAL_STYLE['en-IN'];
+  const isAge4 = ageYears === 4;
 
   return (
     <div
       data-testid="mama-mascot"
       data-mama-state={state}
-      className="w-full bg-white/95 rounded-3xl border-2 border-emerald-100 shadow-sm p-3.5 sm:p-5 flex flex-col sm:flex-row items-center gap-3.5 sm:gap-5"
+      data-mama-style={style.regionKey}
+      className="w-full bg-white/95 rounded-3xl border-2 border-emerald-100 shadow-sm p-3.5 sm:p-4 flex items-center justify-between gap-3.5 sm:gap-5"
     >
-      {/* Expressive Animated Mama Character Rig */}
-      <div className="relative shrink-0 flex items-center justify-center">
-        {/* Listening / Soft-Wrap Aura Ripples */}
-        {state === 'listening' && (
-          <motion.div
-            aria-hidden="true"
-            animate={{ scale: [1, 1.24, 1], opacity: [0.55, 0.12, 0.55] }}
-            transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
-            className="absolute w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-teal-300/50 pointer-events-none"
-          />
-        )}
-        {state === 'soft_wrap_wave' && (
-          <motion.div
-            aria-hidden="true"
-            animate={{ scale: [1, 1.12, 1], opacity: [0.5, 0.25, 0.5] }}
-            transition={{ duration: 2.8, repeat: Infinity, ease: 'easeInOut' }}
-            className="absolute w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-indigo-200/60 pointer-events-none"
-          />
-        )}
-
-        <motion.button
-          type="button"
-          onClick={() => {
-            soundSynth.playTap();
-            onTapSpeak?.();
-          }}
-          aria-label="Hear Mama repeat prompt"
-          animate={
-            state === 'encouraging'
-              ? { y: [0, -6, 0], rotate: [0, -3, 3, 0] }
-              : state === 'soft_wrap_wave'
-                ? { y: [0, -2, 0], rotate: [-2, 2, -2] }
-                : state === 'listening'
-                  ? { rotate: [-3, 1, -3] }
-                  : { y: [0, -3, 0] }
-          }
-          transition={{
-            duration: state === 'encouraging' ? 0.9 : 2.4,
-            repeat: Infinity,
-            ease: 'easeInOut',
-          }}
-          className="relative w-22 h-22 sm:w-26 sm:h-26 rounded-full bg-gradient-to-b from-[#FFF8E1] to-[#FCE4EC] border-4 border-amber-200 shadow-md flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300"
-        >
-          <svg
-            viewBox="0 0 160 160"
-            className="w-20 h-20 sm:w-24 sm:h-24"
-            role="img"
-            aria-label={`Mama mascot (${state})`}
-          >
-            {/* Soft Halo */}
-            <circle
-              cx="80"
-              cy="80"
-              r="72"
-              fill={state === 'soft_wrap_wave' ? '#EDE7F6' : '#FFFDF5'}
+      {/* Expressive Animated Regional Female Mama Rig */}
+      <div className="relative shrink-0 flex items-center gap-3.5">
+        <div className="relative flex items-center justify-center">
+          {state === 'listening' && (
+            <motion.div
+              aria-hidden="true"
+              animate={{ scale: [1, 1.24, 1], opacity: [0.55, 0.12, 0.55] }}
+              transition={{ duration: 1.5, repeat: Infinity, ease: 'easeInOut' }}
+              className="absolute w-26 h-26 sm:w-30 sm:h-30 rounded-full bg-teal-300/50 pointer-events-none"
             />
-
-            {/* Warm Hair Bun & Hair Frame */}
-            <circle cx="80" cy="34" r="20" fill="#3E2723" />
-            <circle cx="96" cy="30" r="6" fill="#FFB300" />
-            <circle cx="64" cy="30" r="6" fill="#EC407A" />
-            <ellipse cx="80" cy="76" rx="48" ry="46" fill="#3E2723" />
-
-            {/* Sari / Dupatta Shoulder Drape */}
-            <path
-              d="M30 144 C38 116, 122 116, 130 144 Z"
-              fill={state === 'soft_wrap_wave' ? '#7E57C2' : '#26A69A'}
+          )}
+          {state === 'soft_wrap_wave' && (
+            <motion.div
+              aria-hidden="true"
+              animate={{ scale: [1, 1.12, 1], opacity: [0.5, 0.22, 0.5] }}
+              transition={{ duration: 2.8, repeat: Infinity, ease: 'easeInOut' }}
+              className="absolute w-26 h-26 sm:w-30 sm:h-30 rounded-full bg-indigo-200/60 pointer-events-none"
             />
-            <path
-              d="M44 144 C56 122, 104 122, 118 144"
-              fill="none"
-              stroke="#FFD54F"
-              strokeWidth="5"
-              strokeLinecap="round"
-            />
+          )}
 
-            {/* Face */}
-            <ellipse cx="80" cy="82" rx="38" ry="36" fill="#F5C6A5" />
-
-            {/* Hair Parting Swoop */}
-            <path
-              d="M42 74 C48 44, 78 44, 80 54 C82 44, 112 44, 118 74 C108 58, 92 56, 80 60 C68 56, 52 58, 42 74 Z"
-              fill="#3E2723"
-            />
-
-            {/* Warm Earrings (Jhumkas) */}
-            <circle cx="41" cy="88" r="5" fill="#FFB300" />
-            <circle cx="119" cy="88" r="5" fill="#FFB300" />
-
-            {/* Bindi */}
-            <circle cx="80" cy="67" r="3.4" fill="#D81B60" />
-
-            {/* Eyebrows */}
-            <path
-              d={
-                state === 'listening'
-                  ? 'M56 70 Q64 65 72 70'
-                  : 'M56 72 Q64 68 72 72'
-              }
-              fill="none"
-              stroke="#3E2723"
-              strokeWidth="2.6"
-              strokeLinecap="round"
-            />
-            <path
-              d={
-                state === 'listening'
-                  ? 'M88 70 Q96 65 104 70'
-                  : 'M88 72 Q96 68 104 72'
-              }
-              fill="none"
-              stroke="#3E2723"
-              strokeWidth="2.6"
-              strokeLinecap="round"
-            />
-
-            {/* Eyes */}
-            {state === 'soft_wrap_wave' ? (
-              <>
-                <path
-                  d="M57 81 Q64 86 71 81"
-                  fill="none"
-                  stroke="#3E2723"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                />
-                <path
-                  d="M89 81 Q96 86 103 81"
-                  fill="none"
-                  stroke="#3E2723"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                />
-              </>
-            ) : state === 'encouraging' ? (
-              <>
-                <path
-                  d="M57 82 Q64 75 71 82"
-                  fill="none"
-                  stroke="#3E2723"
-                  strokeWidth="3.2"
-                  strokeLinecap="round"
-                />
-                <path
-                  d="M89 82 Q96 75 103 82"
-                  fill="none"
-                  stroke="#3E2723"
-                  strokeWidth="3.2"
-                  strokeLinecap="round"
-                />
-              </>
-            ) : (
-              <>
-                <circle cx="64" cy="81" r="4.3" fill="#2D1B14" />
-                <circle cx="65.5" cy="79.5" r="1.4" fill="#FFFFFF" />
-                <circle cx="96" cy="81" r="4.3" fill="#2D1B14" />
-                <circle cx="97.5" cy="79.5" r="1.4" fill="#FFFFFF" />
-              </>
-            )}
-
-            {/* Rosy Cheeks */}
-            <ellipse cx="54" cy="91" rx="6" ry="3.5" fill="#F48FB1" opacity="0.55" />
-            <ellipse cx="106" cy="91" rx="6" ry="3.5" fill="#F48FB1" opacity="0.55" />
-
-            {/* Animated Lip-Sync Mouth Visemes */}
-            {state === 'speaking' ? (
-              activeViseme === 'ah' ? (
-                <g data-testid="mama-viseme-ah">
-                  <ellipse cx="80" cy="100" rx="10.5" ry="8.5" fill="#880E4F" />
-                  <ellipse cx="80" cy="104" rx="6.5" ry="3.5" fill="#F06292" />
-                </g>
-              ) : activeViseme === 'oh' ? (
-                <g data-testid="mama-viseme-oh">
-                  <ellipse cx="80" cy="100" rx="6.8" ry="7.8" fill="#880E4F" />
-                </g>
-              ) : activeViseme === 'ee' ? (
-                <g data-testid="mama-viseme-ee">
-                  <rect x="69" y="96" width="22" height="7" rx="3.5" fill="#880E4F" />
-                  <line x1="72" y1="98" x2="88" y2="98" stroke="#FFFFFF" strokeWidth="1.8" />
-                </g>
-              ) : (
-                <path
-                  data-testid="mama-viseme-mm"
-                  d="M70 99 Q80 102 90 99"
-                  fill="none"
-                  stroke="#880E4F"
-                  strokeWidth="3.2"
-                  strokeLinecap="round"
-                />
-              )
-            ) : state === 'encouraging' ? (
-              <path
-                d="M68 96 Q80 109 92 96 Z"
-                fill="#AD1457"
-              />
-            ) : (
-              <path
-                d="M70 97 Q80 105 90 97"
-                fill="none"
-                stroke="#880E4F"
-                strokeWidth="3"
-                strokeLinecap="round"
-              />
-            )}
-
-            {/* Waving Hand on soft_wrap_wave or encouraging */}
-            {(state === 'soft_wrap_wave' || state === 'encouraging') && (
-              <g transform="translate(116, 98)">
-                <circle cx="10" cy="10" r="10" fill="#F5C6A5" stroke="#D7A17E" strokeWidth="2" />
-                <text x="3" y="15" fontSize="13">
-                  👋
-                </text>
-              </g>
-            )}
-          </svg>
-        </motion.button>
-      </div>
-
-      {/* Prompt Bubble & Mute Control */}
-      <div className="flex-1 min-w-0 w-full text-center sm:text-left">
-        <div className="flex items-center justify-center sm:justify-between gap-2 flex-wrap mb-1.5">
-          <span
-            className="inline-flex items-center rounded-full px-3 py-0.5 text-xs font-extrabold border"
+          <motion.button
+            type="button"
+            onClick={() => {
+              soundSynth.playTap();
+              onTapSpeak?.();
+            }}
+            aria-label={style.mamaName}
+            animate={
+              state === 'encouraging'
+                ? { y: [0, -6, 0], rotate: [0, -3, 3, 0] }
+                : state === 'soft_wrap_wave'
+                  ? { y: [0, -2, 0], rotate: [-2, 2, -2] }
+                  : state === 'listening'
+                    ? { rotate: [-3, 1, -3] }
+                    : { y: [0, -3, 0] }
+            }
+            transition={{
+              duration: state === 'encouraging' ? 0.9 : 2.4,
+              repeat: Infinity,
+              ease: 'easeInOut',
+            }}
+            className={`relative rounded-full border-4 shadow-md flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300 ${
+              isAge4 ? 'w-26 h-26 sm:w-28 sm:h-28' : 'w-22 h-22 sm:w-24 sm:h-24'
+            }`}
             style={{
-              backgroundColor: stateBadge.bg,
-              color: stateBadge.text,
-              borderColor: stateBadge.border,
+              backgroundColor: style.haloBg,
+              borderColor: style.borderAccent,
             }}
           >
-            {stateBadge.label}
-          </span>
+            <svg
+              viewBox="0 0 160 160"
+              className={isAge4 ? 'w-24 h-24 sm:w-26 sm:h-26' : 'w-20 h-20 sm:w-22 sm:h-22'}
+              role="img"
+              aria-label={style.mamaName}
+            >
+              {/* Regional Halo */}
+              <circle
+                cx="80"
+                cy="80"
+                r="72"
+                fill={state === 'soft_wrap_wave' ? '#EDE7F6' : style.haloBg}
+              />
 
-          <button
-            type="button"
-            onClick={handleToggleMute}
-            aria-label={isMuted ? 'Unmute Mama audio' : 'Mute Mama audio'}
-            data-testid="mama-mute-button"
-            className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 hover:bg-emerald-50 border border-slate-200 px-3 py-1 text-xs font-bold text-slate-700 transition cursor-pointer"
-          >
-            <span aria-hidden="true">{isMuted ? '🔇' : '🔊'}</span>
-            <span>{isMuted ? 'Muted' : 'Sound On'}</span>
-          </button>
+              {/* Warm Female Hair Bun + Regional Hair Flowers */}
+              <circle cx="80" cy="34" r="22" fill="#2D1B14" />
+
+              {style.hairFlower === 'mogra' && (
+                <g data-flower="mogra">
+                  {[56, 66, 76, 86, 96, 104].map((cx, i) => (
+                    <circle
+                      key={i}
+                      cx={cx}
+                      cy={32 + (i % 2) * 2}
+                      r="4.6"
+                      fill="#FFFFFF"
+                      stroke="#C8E6C9"
+                      strokeWidth="1"
+                    />
+                  ))}
+                </g>
+              )}
+              {style.hairFlower === 'marigold' && (
+                <g data-flower="marigold">
+                  <circle cx="60" cy="32" r="7.5" fill="#FF9800" />
+                  <circle cx="60" cy="32" r="3.5" fill="#FFD54F" />
+                  <circle cx="100" cy="32" r="7.5" fill="#FF9800" />
+                  <circle cx="100" cy="32" r="3.5" fill="#FFD54F" />
+                </g>
+              )}
+              {style.hairFlower === 'jasmine' && (
+                <g data-flower="jasmine">
+                  {[54, 63, 97, 106].map((cx, i) => (
+                    <ellipse
+                      key={i}
+                      cx={cx}
+                      cy={34 + (i % 2) * 3}
+                      rx="5"
+                      ry="3.4"
+                      fill="#FFFDE7"
+                      stroke="#A5D6A7"
+                      strokeWidth="1"
+                    />
+                  ))}
+                </g>
+              )}
+              {style.hairFlower === 'kanakambaram' && (
+                <g data-flower="kanakambaram">
+                  {[56, 65, 95, 104].map((cx, i) => (
+                    <circle key={i} cx={cx} cy={33} r="5.5" fill="#FF7043" />
+                  ))}
+                </g>
+              )}
+              {style.hairFlower === 'lotus' && (
+                <g data-flower="lotus">
+                  <ellipse cx="99" cy="31" rx="7" ry="4.5" fill="#F48FB1" />
+                  <circle cx="99" cy="31" r="2.5" fill="#FFE082" />
+                </g>
+              )}
+              {style.hairFlower === 'rose' && (
+                <g data-flower="rose">
+                  <circle cx="99" cy="31" r="7" fill="#E91E63" />
+                  <circle cx="99" cy="31" r="3" fill="#F8BBD0" />
+                </g>
+              )}
+
+              {/* Soft Hair Frame */}
+              <ellipse cx="80" cy="76" rx="48" ry="46" fill="#2D1B14" />
+
+              {/* Regional Sari / Kurti & Pallu / Dupatta Drape */}
+              <path
+                d="M28 146 C36 114, 124 114, 132 146 Z"
+                fill={state === 'soft_wrap_wave' ? '#7E57C2' : style.sariColor}
+              />
+              <path
+                d="M52 146 C64 118, 108 118, 126 146 Z"
+                fill={style.palluColor}
+                opacity="0.92"
+              />
+              <path
+                d="M42 144 C56 121, 104 121, 118 144"
+                fill="none"
+                stroke={style.borderAccent}
+                strokeWidth="4.8"
+                strokeLinecap="round"
+              />
+
+              {/* Warm Neck & Face */}
+              <ellipse cx="80" cy="82" rx="38" ry="36" fill="#F2BE9B" />
+
+              {/* Hair Parting Swoop */}
+              <path
+                d="M42 74 C48 44, 78 44, 80 54 C82 44, 112 44, 118 74 C108 58, 92 56, 80 60 C68 56, 52 58, 42 74 Z"
+                fill="#2D1B14"
+              />
+
+              {/* Regional Jewelry: Jhumka / Studs / Maharashtrian Nath */}
+              {style.jewelry === 'jhumka' ? (
+                <g data-jewelry="jhumka">
+                  <circle cx="41" cy="86" r="3.5" fill="#FFD54F" />
+                  <path d="M36 90 Q41 85 46 90 L47 97 L35 97 Z" fill="#FFB300" />
+                  <circle cx="119" cy="86" r="3.5" fill="#FFD54F" />
+                  <path d="M114 90 Q119 85 124 90 L125 97 L113 97 Z" fill="#FFB300" />
+                </g>
+              ) : (
+                <g data-jewelry={style.jewelry}>
+                  <circle cx="41" cy="88" r="4.2" fill="#FFD54F" stroke="#FFFFFF" strokeWidth="1.2" />
+                  <circle cx="119" cy="88" r="4.2" fill="#FFD54F" stroke="#FFFFFF" strokeWidth="1.2" />
+                </g>
+              )}
+
+              {style.jewelry === 'nath' && (
+                <g data-jewelry-nose="nath">
+                  <circle
+                    cx="73"
+                    cy="91"
+                    r="3.8"
+                    fill="none"
+                    stroke="#FFD54F"
+                    strokeWidth="1.8"
+                  />
+                  <circle cx="70" cy="91" r="1.6" fill="#FFFFFF" />
+                  <circle cx="72" cy="94" r="1.4" fill="#E91E63" />
+                </g>
+              )}
+
+              {/* Regional Bindi: Chandrakor / Kungumam / Bottu / Round / Tiny */}
+              {style.bindiStyle === 'chandrakor' && (
+                <path
+                  data-bindi="chandrakor"
+                  d="M75 66 A5.5 5.5 0 0 0 85 66 A4.5 3.6 0 0 1 75 66 Z"
+                  fill={style.bindiColor}
+                />
+              )}
+              {style.bindiStyle === 'kungumam' && (
+                <g data-bindi="kungumam">
+                  <line
+                    x1="74"
+                    y1="64"
+                    x2="86"
+                    y2="64"
+                    stroke="#FFF8E1"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                  />
+                  <circle cx="80" cy="67.5" r="3.6" fill={style.bindiColor} />
+                </g>
+              )}
+              {style.bindiStyle === 'bottu' && (
+                <ellipse
+                  data-bindi="bottu"
+                  cx="80"
+                  cy="66.5"
+                  rx="2.6"
+                  ry="4.8"
+                  fill={style.bindiColor}
+                />
+              )}
+              {style.bindiStyle === 'round' && (
+                <circle data-bindi="round" cx="80" cy="67" r="4" fill={style.bindiColor} />
+              )}
+              {style.bindiStyle === 'tiny' && (
+                <circle data-bindi="tiny" cx="80" cy="67.5" r="2.5" fill={style.bindiColor} />
+              )}
+
+              {/* Gentle Eyebrows */}
+              <path
+                d={state === 'listening' ? 'M56 70 Q64 65 72 70' : 'M56 72 Q64 68 72 72'}
+                fill="none"
+                stroke="#2D1B14"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+              />
+              <path
+                d={state === 'listening' ? 'M88 70 Q96 65 104 70' : 'M88 72 Q96 68 104 72'}
+                fill="none"
+                stroke="#2D1B14"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+              />
+
+              {/* Expressive Female Eyes with Soft Eyelashes */}
+              {state === 'soft_wrap_wave' ? (
+                <>
+                  <path d="M57 81 Q64 86 71 81" fill="none" stroke="#2D1B14" strokeWidth="3" strokeLinecap="round" />
+                  <path d="M89 81 Q96 86 103 81" fill="none" stroke="#2D1B14" strokeWidth="3" strokeLinecap="round" />
+                </>
+              ) : state === 'encouraging' ? (
+                <>
+                  <path d="M57 82 Q64 75 71 82" fill="none" stroke="#2D1B14" strokeWidth="3.2" strokeLinecap="round" />
+                  <path d="M89 82 Q96 75 103 82" fill="none" stroke="#2D1B14" strokeWidth="3.2" strokeLinecap="round" />
+                </>
+              ) : (
+                <>
+                  <circle cx="64" cy="81" r="4.4" fill="#2D1B14" />
+                  <circle cx="65.5" cy="79.5" r="1.5" fill="#FFFFFF" />
+                  <circle cx="96" cy="81" r="4.4" fill="#2D1B14" />
+                  <circle cx="97.5" cy="79.5" r="1.5" fill="#FFFFFF" />
+                </>
+              )}
+
+              {/* Warm Cheeks */}
+              <ellipse cx="54" cy="91" rx="6" ry="3.4" fill="#F48FB1" opacity="0.52" />
+              <ellipse cx="106" cy="91" rx="6" ry="3.4" fill="#F48FB1" opacity="0.52" />
+
+              {/* Animated Lip-Sync Mouth Visemes */}
+              {state === 'speaking' ? (
+                activeViseme === 'ah' ? (
+                  <g data-testid="mama-viseme-ah">
+                    <ellipse cx="80" cy="100" rx="10" ry="8" fill="#880E4F" />
+                    <ellipse cx="80" cy="103.5" rx="6" ry="3.2" fill="#F06292" />
+                  </g>
+                ) : activeViseme === 'oh' ? (
+                  <g data-testid="mama-viseme-oh">
+                    <ellipse cx="80" cy="100" rx="6.5" ry="7.4" fill="#880E4F" />
+                  </g>
+                ) : activeViseme === 'ee' ? (
+                  <g data-testid="mama-viseme-ee">
+                    <rect x="69" y="96" width="22" height="7" rx="3.5" fill="#880E4F" />
+                    <line x1="72" y1="98" x2="88" y2="98" stroke="#FFFFFF" strokeWidth="1.8" />
+                  </g>
+                ) : (
+                  <path
+                    data-testid="mama-viseme-mm"
+                    d="M70 99 Q80 102 90 99"
+                    fill="none"
+                    stroke="#880E4F"
+                    strokeWidth="3.2"
+                    strokeLinecap="round"
+                  />
+                )
+              ) : state === 'encouraging' ? (
+                <path d="M68 96 Q80 109 92 96 Z" fill="#AD1457" />
+              ) : (
+                <path
+                  d="M70 97 Q80 105 90 97"
+                  fill="none"
+                  stroke="#880E4F"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                />
+              )}
+
+              {(state === 'soft_wrap_wave' || state === 'encouraging') && (
+                <g transform="translate(116, 98)">
+                  <circle cx="10" cy="10" r="10" fill="#F2BE9B" stroke="#D7A17E" strokeWidth="2" />
+                  <text x="3" y="15" fontSize="13">
+                    👋
+                  </text>
+                </g>
+              )}
+            </svg>
+          </motion.button>
         </div>
 
-        <p
-          data-testid="mama-prompt-text"
-          className="text-base sm:text-xl font-extrabold text-slate-900 leading-snug"
-        >
-          {promptText}
-        </p>
+        {/* Mama Name Pill + Voice Wave / Short 1-Line Prompt */}
+        <div className="min-w-0">
+          <div className="inline-flex items-center gap-2 rounded-full px-3 py-1 border bg-amber-50/90 border-amber-200">
+            <span className="text-sm font-extrabold text-slate-900">{style.mamaName}</span>
+            {/* Animated Audio Wave Bars */}
+            <span className="inline-flex items-end gap-0.5 h-4" aria-hidden="true">
+              {[0, 1, 2, 3].map((barIdx) => (
+                <motion.span
+                  key={barIdx}
+                  animate={
+                    state === 'speaking' || state === 'listening'
+                      ? { height: ['5px', '15px', '7px', '14px', '5px'] }
+                      : { height: '6px' }
+                  }
+                  transition={{
+                    duration: 0.65,
+                    delay: barIdx * 0.1,
+                    repeat: state === 'speaking' || state === 'listening' ? Infinity : 0,
+                  }}
+                  className="w-1 rounded-full bg-emerald-600"
+                />
+              ))}
+            </span>
+          </div>
 
-        {secondaryPromptText && secondaryPromptText !== promptText && (
-          <p className="mt-1 text-xs sm:text-sm font-semibold text-slate-600">
-            {secondaryPromptText}
-          </p>
-        )}
+          {/* Age 4: Voice-first wave pill (text hidden unless tiny toggle tapped). Age 5-6: Short 1-line prompt in languageTag ONLY */}
+          {isAge4 ? (
+            showAge4Caption && (
+              <p
+                data-testid="mama-prompt-text"
+                className="mt-1.5 text-sm font-bold text-slate-800 line-clamp-1"
+              >
+                {promptText}
+              </p>
+            )
+          ) : (
+            <p
+              data-testid="mama-prompt-text"
+              className="mt-1.5 text-base sm:text-xl font-extrabold text-slate-900 leading-snug line-clamp-2"
+            >
+              {promptText}
+            </p>
+          )}
+        </div>
+      </div>
 
-        {gentleCueText && (
-          <motion.div
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="mt-2 inline-flex items-center gap-1.5 rounded-2xl bg-amber-50 border border-amber-200 px-3 py-1.5 text-xs sm:text-sm font-bold text-amber-900"
+      {/* Right Action Buttons: Optional tiny caption toggle for Age 4 + Mute Toggle */}
+      <div className="flex items-center gap-2 shrink-0">
+        {isAge4 && (
+          <button
+            type="button"
+            aria-label="Toggle caption"
+            onClick={() => setShowAge4Caption((prev) => !prev)}
+            className="w-9 h-9 rounded-full bg-slate-100 hover:bg-amber-50 border border-slate-200 flex items-center justify-center text-sm font-bold text-slate-600 cursor-pointer"
           >
-            <span>💡</span>
-            <span>{gentleCueText}</span>
-          </motion.div>
+            💬
+          </button>
         )}
+
+        <button
+          type="button"
+          onClick={handleToggleMute}
+          aria-label={isMuted ? 'Unmute' : 'Mute'}
+          data-testid="mama-mute-button"
+          className="w-11 h-11 rounded-full bg-slate-100 hover:bg-emerald-50 border-2 border-slate-200 flex items-center justify-center text-slate-700 transition cursor-pointer"
+        >
+          {isMuted ? (
+            <VolumeX className="w-5 h-5 text-rose-500" />
+          ) : (
+            <Volume2 className="w-5 h-5 text-emerald-700" />
+          )}
+        </button>
       </div>
     </div>
   );

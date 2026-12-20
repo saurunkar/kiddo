@@ -3,8 +3,17 @@ export { ChildAvatarLauncher, type ChildAvatarLauncherProps } from './ChildAvata
 export { ThemeJourneyRoad, type ThemeJourneyRoadProps } from './ThemeJourneyRoad';
 export { MamaMascot, type MamaMascotProps, type MamaMascotState } from './MamaMascot';
 export { MicroVideoModal, type MicroVideoModalProps } from './MicroVideoModal';
+export { HandHintOverlay, type HandHintOverlayProps, type HandHintMode } from './HandHintOverlay';
 export { ChildPlayView, type ChildPlayViewProps } from './ChildPlayView';
 export { ParentHoldLockPill, type ParentHoldLockPillProps } from './ParentHoldLockPill';
+export {
+  MAMA_REGIONAL_STYLE,
+  LANGUAGE_META,
+  INDIAN_WEEKLY_THEMES,
+  describeItemVisual,
+  describeBucketVisual,
+  type MamaRegionalStyle,
+} from './curriculumMeta';
 export { TapEngine, type TapEngineProps } from './engines/TapEngine';
 export { DragDropEngine, type DragDropEngineProps } from './engines/DragDropEngine';
 export { SortEngine, type SortEngineProps } from './engines/SortEngine';

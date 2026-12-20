@@ -124,6 +124,7 @@ $requiredApis = @(
     "artifactregistry.googleapis.com",
     "secretmanager.googleapis.com",
     "aiplatform.googleapis.com",
+    "texttospeech.googleapis.com",
     "firestore.googleapis.com",
     "storage.googleapis.com",
     "cloudkms.googleapis.com",
@@ -226,7 +227,7 @@ foreach ($saDef in $saDefinitions) {
 }
 
 foreach ($runtimeSa in @($ApiRuntimeSa, $WorkerRuntimeSa, $ParentAgentRuntimeSa) | Select-Object -Unique) {
-    foreach ($projRole in @("roles/aiplatform.user", "roles/cloudtrace.agent")) {
+    foreach ($projRole in @("roles/aiplatform.user", "roles/cloudtrace.agent", "roles/serviceusage.serviceUsageConsumer")) {
         Invoke-Gcloud -ArgsList @(
             "projects", "add-iam-policy-binding", $ProjectId,
             "--member=serviceAccount:$runtimeSa",

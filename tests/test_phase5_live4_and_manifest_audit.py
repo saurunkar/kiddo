@@ -30,6 +30,7 @@ from src.contracts.models import (
 )
 from src.live_voice import (
     CONSTRAINED_WS_URL,
+    FEMALE_VOICE_BY_LANGUAGE,
     LIVE_MODEL,
     SUPPORTED_LANGUAGE_INSTRUCTIONS,
     LiveVoiceDependencies,
@@ -121,7 +122,10 @@ def test_build_live4_setup_all_9_languages_and_zdr(lang: LanguageTag) -> None:
 
     assert setup["model"] == LIVE_MODEL == "gemini-4-live"
     assert setup["response_modalities"] == ["AUDIO"]
-    assert setup["speech_config"]["voice_config"]["prebuilt_voice_config"]["voice_name"] == "Fola"
+    assert (
+        setup["speech_config"]["voice_config"]["prebuilt_voice_config"]["voice_name"]
+        == FEMALE_VOICE_BY_LANGUAGE[lang.value]
+    )
     assert setup["output_audio_transcription"] == {}
     assert setup["thinking_config"]["thinking_level"] == "MINIMAL"
 

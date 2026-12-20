@@ -1,10 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Eraser, Sparkles } from 'lucide-react';
-import type { PackScene, TraceSpec } from '../../types/contracts';
+import type { AgeYears, LanguageTag, PackScene, TraceSpec } from '../../types/contracts';
 import { soundSynth } from '../../lib/soundSynth';
+import { voicePlayer } from '../../lib/voicePlayer';
+import { formatGlyphForLang, LANGUAGE_META } from '../curriculumMeta';
+import { HandHintOverlay } from '../HandHintOverlay';
 
 export interface TraceCanvasEngineProps {
   scene: PackScene;
+  ageYears?: AgeYears;
+  languageTag?: LanguageTag;
   disabled?: boolean;
   onGentleRetry: (cue: string) => void;
   onComplete: () => void;
@@ -27,10 +32,6 @@ interface SparkleParticle {
 
 const SPARKLE_COLORS = ['#FFB300', '#4ECDC4', '#EC407A', '#66BB6A', '#42A5F5'];
 
-/**
- * Parses M / L / C commands from factory.py _GLYPH_STROKES (in 0..160 x 0..200 space)
- * into polylines and evenly sampled waypoints.
- */
 function parseSvgStrokes(pathSvg: string): { polylines: Point2D[][]; waypoints: Point2D[] } {
   const tokens = pathSvg.match(/[MLC]|-?\d+(?:\.\d+)?/gi) ?? [];
   const polylines: Point2D[][] = [];
@@ -101,7 +102,6 @@ function parseSvgStrokes(pathSvg: string): { polylines: Point2D[][]; waypoints: 
     polylines.push(fallback);
   }
 
-  // Sample dense waypoints every ~10 units in 160x200 glyph space
   const waypoints: Point2D[] = [];
   for (const line of polylines) {
     if (line.length === 0) continue;
@@ -131,6 +131,8 @@ function parseSvgStrokes(pathSvg: string): { polylines: Point2D[][]; waypoints: 
 
 export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
   scene,
+  ageYears = 5,
+  languageTag = 'en-IN',
   disabled = false,
   onGentleRetry,
   onComplete,
@@ -144,11 +146,16 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
       glyph: 'M',
       stroke_path_svg: 'M32 160 L32 40 L80 110 L128 40 L128 160',
       tolerance_px: 30,
-      gentle_retry_cue: 'Follow the glowing dot with your finger!',
     };
   }, [scene.interaction_spec]);
 
   const parsed = useMemo(() => parseSvgStrokes(spec.stroke_path_svg), [spec.stroke_path_svg]);
+  const displayGlyph = useMemo(
+    () => formatGlyphForLang(spec.glyph, languageTag),
+    [spec.glyph, languageTag],
+  );
+  const langMeta = LANGUAGE_META[languageTag] ?? LANGUAGE_META['en-IN'];
+  const isAge4 = ageYears === 4;
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const userStrokesRef = useRef<Point2D[][]>([]);
@@ -158,13 +165,13 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
   const completedRef = useRef<boolean>(false);
 
   const [coveragePct, setCoveragePct] = useState(0);
+  const [retryCount, setRetryCount] = useState(0);
   const [completed, setCompleted] = useState(false);
 
   const CANVAS_W = 320;
   const CANVAS_H = 300;
 
   const mapGlyphPt = useCallback((pt: Point2D): Point2D => {
-    // Glyph coordinates live in [0..160] x [0..200] -> center nicely in 320x300
     const scale = 1.35;
     const offsetX = (CANVAS_W - 160 * scale) / 2;
     const offsetY = (CANVAS_H - 200 * scale) / 2;
@@ -196,9 +203,9 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
 
   useEffect(() => {
     resetTrace();
+    setRetryCount(0);
   }, [scene.scene_id, resetTrace]);
 
-  // Animation loop rendering glowing stroke guide + user finger ink + sparkle trail
   useEffect(() => {
     let rafId = 0;
 
@@ -218,7 +225,6 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
           ctx.scale(dpr, dpr);
           ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
 
-          // 1. Cozy lined paper backdrop
           ctx.fillStyle = '#FFFDF7';
           ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
@@ -231,12 +237,11 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
             ctx.stroke();
           }
 
-          // 2. Glowing outer guide track
           ctx.save();
           ctx.lineCap = 'round';
           ctx.lineJoin = 'round';
           ctx.strokeStyle = completedRef.current ? '#A5D6A7' : '#FFE082';
-          ctx.lineWidth = 26;
+          ctx.lineWidth = 28;
           ctx.shadowColor = completedRef.current ? '#66BB6A' : '#FFB300';
           ctx.shadowBlur = 12;
           for (const line of canvasPolylines) {
@@ -250,7 +255,6 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
           }
           ctx.restore();
 
-          // 3. Dashed inner center guide
           ctx.save();
           ctx.lineCap = 'round';
           ctx.lineJoin = 'round';
@@ -268,7 +272,6 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
           }
           ctx.restore();
 
-          // 4. Covered waypoint dots & glowing next-target dot
           let nextUncoveredIdx = -1;
           for (let i = 0; i < canvasWaypoints.length; i++) {
             if (!coveredSetRef.current.has(i)) {
@@ -279,15 +282,15 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
 
           if (nextUncoveredIdx >= 0 && !completedRef.current) {
             const target = canvasWaypoints[nextUncoveredIdx];
-            const pulse = 9 + Math.sin(timeMs / 180) * 3;
+            const pulse = 10 + Math.sin(timeMs / 180) * 3.5;
             ctx.save();
             ctx.beginPath();
             ctx.arc(target.x, target.y, pulse + 5, 0, Math.PI * 2);
-            ctx.fillStyle = 'rgba(78, 205, 196, 0.28)';
+            ctx.fillStyle = 'rgba(78, 205, 196, 0.3)';
             ctx.fill();
 
             ctx.beginPath();
-            ctx.arc(target.x, target.y, 9, 0, Math.PI * 2);
+            ctx.arc(target.x, target.y, 9.5, 0, Math.PI * 2);
             ctx.fillStyle = '#00897B';
             ctx.fill();
             ctx.lineWidth = 2.5;
@@ -296,16 +299,15 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
             ctx.restore();
           }
 
-          // 5. Child's drawn strokes
           ctx.save();
           ctx.lineCap = 'round';
           ctx.lineJoin = 'round';
-          ctx.lineWidth = 14;
+          ctx.lineWidth = 15;
           ctx.strokeStyle = completedRef.current ? '#2E7D32' : '#26A69A';
           for (const stroke of userStrokesRef.current) {
             if (stroke.length === 1) {
               ctx.beginPath();
-              ctx.arc(stroke[0].x, stroke[0].y, 7, 0, Math.PI * 2);
+              ctx.arc(stroke[0].x, stroke[0].y, 7.5, 0, Math.PI * 2);
               ctx.fillStyle = '#26A69A';
               ctx.fill();
             } else if (stroke.length > 1) {
@@ -319,7 +321,6 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
           }
           ctx.restore();
 
-          // 6. Finger Sparkle Trail
           const nextSparkles: SparkleParticle[] = [];
           for (const sp of sparklesRef.current) {
             const nx = sp.x + sp.vx;
@@ -387,7 +388,7 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
 
   const evaluateWaypointCoverage = (pt: Point2D) => {
     if (completedRef.current) return;
-    const tol = Math.max(26, (spec.tolerance_px ?? 28) * 1.25);
+    const tol = Math.max(28, (spec.tolerance_px ?? 28) * 1.3);
     let newlyCovered = false;
 
     for (let i = 0; i < canvasWaypoints.length; i++) {
@@ -410,6 +411,7 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
         setCompleted(true);
         navigator.vibrate?.(25);
         soundSynth.playSuccess();
+        void voicePlayer.speak({ text: langMeta.praiseWord, languageTag });
         spawnSparklesAt(pt, 18);
         window.setTimeout(() => {
           onComplete();
@@ -419,38 +421,56 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
   };
 
   return (
-    <div data-testid="trace-canvas-engine" className="w-full flex flex-col items-center gap-3 select-none">
-      {/* Top Glyph & Waypoint Coverage Bar */}
-      <div className="w-full max-w-md flex items-center justify-between gap-2 bg-white/95 rounded-2xl border border-emerald-200 px-4 py-2 shadow-2xs">
-        <div className="flex items-center gap-2">
-          <span className="w-9 h-9 rounded-xl bg-amber-100 border border-amber-300 flex items-center justify-center text-lg font-extrabold text-amber-950">
-            {spec.glyph}
-          </span>
-          <div className="text-left">
-            <p className="text-xs font-extrabold text-slate-800">
-              Trace &ldquo;{spec.glyph}&rdquo; with Sparkles
-            </p>
-            <p className="text-[11px] font-semibold text-slate-500">
-              उंगली से चमकीली रेखा पर चलाओ
-            </p>
+    <div
+      data-testid="trace-canvas-engine"
+      className="w-full flex flex-col items-center gap-3 select-none"
+    >
+      {/* Visual Glyph Badge + Sparkle Progress Meter + Clear Button */}
+      <div className="w-full max-w-xs flex items-center justify-between gap-3 bg-white/95 rounded-2xl border border-emerald-200 px-3.5 py-2 shadow-2xs">
+        <button
+          type="button"
+          onClick={() => {
+            soundSynth.playTap();
+            void voicePlayer.speak({ text: displayGlyph, languageTag });
+          }}
+          className="w-11 h-11 rounded-xl bg-amber-100 border-2 border-amber-300 flex items-center justify-center text-xl font-extrabold text-amber-950 cursor-pointer"
+        >
+          {displayGlyph}
+        </button>
+
+        {/* Visual Sparkle Progress Bar */}
+        <div className="flex-1 flex items-center gap-2">
+          <div className="flex-1 h-3.5 rounded-full bg-slate-100 border border-slate-200 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-[#FFB300] to-[#43A047] transition-all duration-150"
+              style={{ width: `${coveragePct}%` }}
+            />
           </div>
+          {completed ? (
+            <Check className="w-5 h-5 text-emerald-600 stroke-[3] shrink-0" />
+          ) : (
+            <Sparkles className="w-5 h-5 text-amber-500 shrink-0" />
+          )}
         </div>
 
-        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-extrabold text-emerald-800">
-          {completed ? (
-            <>
-              <Check className="w-3.5 h-3.5 stroke-[3]" /> 100%
-            </>
-          ) : (
-            <>
-              <Sparkles className="w-3.5 h-3.5 text-amber-500" /> {coveragePct}%
-            </>
-          )}
-        </span>
+        <button
+          type="button"
+          aria-label={langMeta.clearWord}
+          onClick={() => {
+            soundSynth.playTap();
+            resetTrace();
+          }}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 hover:bg-amber-50 border border-slate-200 px-3 py-2 text-xs font-extrabold text-slate-700 active:scale-95 transition cursor-pointer"
+        >
+          <Eraser className="w-4 h-4 text-amber-600" />
+          {!isAge4 && <span>{langMeta.clearWord}</span>}
+        </button>
       </div>
 
-      {/* Tactile HTML5 Trace Canvas (touch-action: none) */}
+      {/* Tactile HTML5 Trace Canvas + Animated Hand Coach */}
       <div className="relative rounded-3xl border-4 border-amber-300 bg-[#FFFDF7] shadow-md overflow-hidden">
+        <HandHintOverlay mode="trace" sceneKey={scene.scene_id} retrySignal={retryCount} />
+
         <canvas
           ref={canvasRef}
           data-testid="trace-canvas"
@@ -481,10 +501,9 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
             if (!activeStrokeRef.current) return;
             activeStrokeRef.current = null;
             if (!completedRef.current && coveragePct < 35) {
+              setRetryCount((c) => c + 1);
               soundSynth.playGentleRetry();
-              onGentleRetry(
-                spec.gentle_retry_cue ?? 'Follow the glowing teal dot gently along the golden line!',
-              );
+              onGentleRetry('');
             }
           }}
           onPointerCancel={() => {
@@ -493,19 +512,6 @@ export const TraceCanvasEngine: React.FC<TraceCanvasEngineProps> = ({
           className="block cursor-crosshair"
         />
       </div>
-
-      {/* Clear & Retry Button */}
-      <button
-        type="button"
-        onClick={() => {
-          soundSynth.playTap();
-          resetTrace();
-        }}
-        className="inline-flex items-center gap-1.5 rounded-full bg-white border-2 border-slate-200 hover:border-amber-300 px-4 py-2 text-xs font-extrabold text-slate-700 shadow-2xs active:scale-95 transition cursor-pointer"
-      >
-        <Eraser className="w-4 h-4 text-amber-600" />
-        <span>Clear Slate • फिर से लिखो</span>
-      </button>
     </div>
   );
 };

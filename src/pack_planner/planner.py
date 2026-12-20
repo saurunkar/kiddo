@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import uuid
 from typing import Any, Callable
 
@@ -30,6 +31,7 @@ from src.contracts.models import (
     VideoCue,
     VoiceTurnSpec,
 )
+from src.evergreen.themes import THEMES, build_localized_prompts
 from src.parent_agent.evaluator import evaluate_pack_task
 from src.parent_agent.store import QuarantineStore, get_quarantine_store
 
@@ -72,17 +74,17 @@ def _default_evergreen_fallback(
     safe_age: Any = age_years if age_years in (4, 5, 6) else 5
     age_cap = AGE_MAX_SCENE_SEC[safe_age]
     scene_sec = min(age_cap, 60 if safe_age == 4 else 90)
+    theme = THEMES[((max(1, day_index) - 1) // 7) % len(THEMES)]
+    loc_s1 = build_localized_prompts(ModuleId.PHONICS_ECHO, theme, count=3)
+    loc_s2 = build_localized_prompts(ModuleId.NUMBER_GRAB, theme, count=3)
     scenes = [
         PackScene(
             scene_id=f"evg_d{day_index}_s1",
             module=ModuleId.PHONICS_ECHO,
             interaction=InteractionType.VOICE_TURN,
-            mama_prompt="Let's gently say the happy morning sound together, little friend!",
-            mama_prompt_template="Namaste {{CHILD_NAME}}! Let's gently say the happy sound together.",
-            localized_prompts={
-                LanguageTag.EN_IN.value: "Let's gently say the sound /m/ as in mango together!",
-                LanguageTag.HINGLISH.value: "Chalo {{CHILD_NAME}}, pyaar se /m/ sound bolte hain!",
-            },
+            mama_prompt="Hello friend! Say 'M' for mango.",
+            mama_prompt_template=loc_s1[LanguageTag.EN_IN.value],
+            localized_prompts=loc_s1,
             max_sec=scene_sec,
             wrap_safe=True,
             interaction_spec=VoiceTurnSpec(
@@ -98,24 +100,22 @@ def _default_evergreen_fallback(
             scene_id=f"evg_d{day_index}_s2",
             module=ModuleId.NUMBER_GRAB,
             interaction=InteractionType.TAP,
-            mama_prompt="Look closely and gently tap three bright stars together!",
-            mama_prompt_template="{{CHILD_NAME}}, look closely and gently tap three bright stars!",
-            localized_prompts={
-                LanguageTag.EN_IN.value: "Let's count slowly: one, two, three shining stars!",
-            },
+            mama_prompt="Hello friend! Tap 3 mangoes gently.",
+            mama_prompt_template=loc_s2[LanguageTag.EN_IN.value],
+            localized_prompts=loc_s2,
             max_sec=scene_sec,
             wrap_safe=True,
             interaction_spec=TapSpec(
                 target_ids=["star_1", "star_2", "star_3", "cloud_1"],
                 correct_target_ids=["star_1", "star_2", "star_3"],
-                gentle_retry_cue="Try tapping gently and counting slowly together!",
+                gentle_retry_cue="Try tapping gently one more time!",
             ),
             video_cue=VideoCue(
                 video_asset_id="vid_count_stars_v1",
                 duration_sec=8,
                 autoplay=False,
                 trigger_action="tap_to_watch",
-                captions_text="Count gently: one, two, three stars!",
+                captions_text="Count 3 shining stars!",
             ),
         ),
     ]
@@ -210,28 +210,16 @@ def _build_deterministic_pack(
         counting_motifs = ["3 mangoes", "2 stars"]
 
     primary_lang = child.preferred_languages[0]
+    theme = THEMES[((max(1, child.curriculum_day_index) - 1) // 7) % len(THEMES)]
     scenes: list[PackScene] = []
 
     for idx, module in enumerate(selected_modules):
         obj = objects[idx % len(objects)]
         phonics = phonics_cues[idx % len(phonics_cues)]
-        motif = counting_motifs[idx % len(counting_motifs)]
         interaction = _MODULE_INTERACTION[module]
-
-        if module == ModuleId.PHONICS_ECHO:
-            template = f"Namaste {{{{CHILD_NAME}}}}! Let's gently listen and say {phonics} together!"
-            plain = f"Let's gently listen and say {phonics} together, little friend!"
-        elif module == ModuleId.NUMBER_GRAB:
-            template = f"{{{{CHILD_NAME}}}}, let's slowly count and tap {motif} together!"
-            plain = f"Let's slowly count and tap {motif} together with a smile!"
-        else:
-            template = f"Curious {{{{CHILD_NAME}}}}, let's gently explore the {obj} together!"
-            plain = f"Let's gently explore the {obj} together, little friend!"
-
-        localized: dict[str, str] = {}
-        for lang in child.preferred_languages:
-            greeting = _LANGUAGE_GREETINGS.get(lang, _LANGUAGE_GREETINGS[LanguageTag.EN_IN])
-            localized[lang.value] = f"{greeting} Let's play gently with {obj}!"
+        localized = build_localized_prompts(module, theme, count=(idx + 2))
+        template = localized[LanguageTag.EN_IN.value]
+        plain = template.replace("{{CHILD_NAME}}", "friend")
 
         scenes.append(
             PackScene(
@@ -283,16 +271,20 @@ def _plan_with_live_gemini(
     feedback_reasons: list[str],
     config: AppConfig,
 ) -> DailyPackV1 | None:
-    """Invoke gemini-helium via google-genai (vertexai=True, store=False) for planning."""
+    """Invoke gemini-helium (`store=False`), preferring GEMINI_API_KEY v1beta then Vertex AI."""
     try:
         from google import genai
         from google.genai import types
 
-        client = genai.Client(
-            vertexai=True,
-            project=config.gcp_project,
-            location=config.vertex_ai_location,
-        )
+        api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+        if api_key:
+            client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
+        else:
+            client = genai.Client(
+                vertexai=True,
+                project=config.gcp_project,
+                location=config.vertex_ai_location,
+            )
         concept_summary = [
             {
                 "card_id": c.card_id,
@@ -306,6 +298,7 @@ def _plan_with_live_gemini(
             f"Plan a warm, gentle DailyPackV1 JSON for age {child.age_years}, date {date_ist}, "
             f"day {child.curriculum_day_index}, cap_minutes {child.cap_minutes}. "
             f"Allowed modules: {[m.value for m in child.enabled_modules]}. "
+            f"Keep every prompt 4 to 8 words max and 100% language-pure per language tag. "
             f"Use {{{{CHILD_NAME}}}} in mama_prompt_template (never real child names). "
             f"Weave ONLY these derived concept cards (no raw book quotes): {concept_summary}. "
             f"Prior gate feedback to fix: {feedback_reasons}."
@@ -324,7 +317,6 @@ def _plan_with_live_gemini(
                 contents=prompt,
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
-                    temperature=0.2,
                 ),
             )
             raw_json = response.text or ""

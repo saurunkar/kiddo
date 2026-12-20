@@ -49,13 +49,14 @@ from src.contracts.models import (
     VideoCue,
     VoiceTurnSpec,
 )
+from src.evergreen.themes import THEMES, build_localized_prompts
 from src.quotas.quota_service import is_circuit_open, record_ai_spend
 from src.storage.repository import get_storage
 
 logger = logging.getLogger("mama.agents.runtime")
 
 HELIUM_MODEL_NAME = "gemini-helium"
-FALLBACK_FLASH_MODEL = "gemini-2.5-flash"
+FALLBACK_FLASH_MODEL = "gemini-3.5-flash-lite"
 
 _MODULE_INTERACTION: dict[ModuleId, InteractionType] = {
     ModuleId.PHONICS_ECHO: InteractionType.VOICE_TURN,
@@ -96,13 +97,13 @@ def ensure_adk_genai_env(config: AppConfig | None = None) -> bool:
 
 
 def create_genai_client(config: AppConfig | None = None) -> Any:
-    """Construct a `google.genai.Client` preferring `GEMINI_API_KEY` (`generativelanguage.googleapis.com`)."""
+    """Construct a `google.genai.Client` preferring `GEMINI_API_KEY` (`v1beta`)."""
     from google import genai
 
     cfg = config or get_config()
     api_key = os.getenv("GEMINI_API_KEY", "").strip() or os.getenv("GOOGLE_API_KEY", "").strip()
     if api_key:
-        return genai.Client(api_key=api_key)
+        return genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
     return genai.Client(
         vertexai=True,
         project=cfg.gcp_project,
@@ -253,28 +254,16 @@ def synthesize_pack_from_agent_context(
 
     music_track_id = str((media_hint or {}).get("music_track_id") or "track_soft_tabla_v1")
     primary_lang = child.preferred_languages[0]
+    theme = THEMES[((max(1, child.curriculum_day_index) - 1) // 7) % len(THEMES)]
     scenes: list[PackScene] = []
 
     for idx, module in enumerate(selected_modules):
         obj = objects[idx % len(objects)]
         phonics = phonics_cues[idx % len(phonics_cues)]
-        motif = counting_motifs[idx % len(counting_motifs)]
         interaction = _MODULE_INTERACTION[module]
-
-        if module == ModuleId.PHONICS_ECHO:
-            template = f"Namaste {{{{CHILD_NAME}}}}! Let's gently listen and say {phonics} together!"
-            plain = f"Let's gently listen and say {phonics} together, little friend!"
-        elif module == ModuleId.NUMBER_GRAB:
-            template = f"{{{{CHILD_NAME}}}}, let's slowly count and tap {motif} together!"
-            plain = f"Let's slowly count and tap {motif} together with a smile!"
-        else:
-            template = f"Curious {{{{CHILD_NAME}}}}, let's gently explore the {obj} together!"
-            plain = f"Let's gently explore the {obj} together, little friend!"
-
-        localized: dict[str, str] = {}
-        for lang in child.preferred_languages:
-            greeting = _LANGUAGE_GREETINGS.get(lang, _LANGUAGE_GREETINGS[LanguageTag.EN_IN])
-            localized[lang.value] = f"{greeting} Let's play gently with {obj}!"
+        localized = build_localized_prompts(module, theme, count=(idx + 2))
+        template = localized[LanguageTag.EN_IN.value]
+        plain = template.replace("{{CHILD_NAME}}", "friend")
 
         scenes.append(
             PackScene(
